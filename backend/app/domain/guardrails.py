@@ -1,8 +1,8 @@
 """Guardrails de la respuesta del bot (#25, SYSTEM_DESIGN.md §7.4). Funciones puras, sin I/O.
 
 * **Grounding numérico (§7.4.1):** todo importe que diga el bot (con moneda o con decimales) tiene
-  que coincidir con un valor que devolvió una herramienta en ese turno. Así no salen precios,
-  descuentos ni totales inventados, ni los que el cliente intente dictar desde el chat.
+  que coincidir con un campo monetario o TC del contrato de una herramienta de ese turno. Stock,
+  duración y atributos no validan precios. No se verifica la asociación semántica de cada frase.
 * **Datos sensibles (RF-09, ADR-0014):** el bot nunca pide CI, NIT, tarjetas ni números de cuenta.
 
 Formatos de Bolivia: coma decimal y punto de miles ("1.332,00 Bs"), pero también llega el formato
@@ -15,7 +15,7 @@ import json
 import re
 from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import NoReturn
 
 _RUN = re.compile(r"\d[\d.,]*\d|\d")  # corrida máxima de dígitos y separadores
 _GROUPED = re.compile(r"^\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?$")
@@ -24,6 +24,8 @@ _CURRENCY_BEFORE = re.compile(r"(?:\bBs\.?|\$us|US\$|\bUSD|\$)\s*$", re.IGNORECA
 _CURRENCY_AFTER = re.compile(r"^\s*(?:Bs\b|bolivianos\b|\$us|USD\b|US\$|d[oó]lares\b)", re.IGNORECASE)
 _PERCENT_AFTER = re.compile(r"^\s*%")
 _NUMERIC_STRING = re.compile(r"^-?\d+(?:\.\d+)?$")
+_QUOTE_AMOUNTS = frozenset({"subtotal_bs", "iva_bs", "total_bs", "deposit_required_bs", "applied_fx_rate"})
+_ITEM_AMOUNTS = frozenset({"unit_price_bs"})
 
 _SENSITIVE = re.compile(
     r"\b(?:CI|C\.I\.|NIT|carnet|c[eé]dula|tarjeta|CVV|PIN|contrase[ñn]a|"
@@ -80,29 +82,52 @@ def amounts_in(text: str) -> list[set[Decimal]]:
     return [readings for _, readings in _amount_tokens(text)]
 
 
-def tool_values(contents: Iterable[str]) -> set[Decimal]:
-    """Todos los números que devolvieron las herramientas (en JSON, como número o como texto exacto)."""
+def _field_values(node: object, fields: frozenset[str]) -> set[Decimal]:
+    """Solo escalares numéricos finitos en los campos indicados; no recorre atributos arbitrarios."""
+    if not isinstance(node, dict):
+        return set()
     values: set[Decimal] = set()
+    for name in fields:
+        value = node.get(name)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int | Decimal) or (isinstance(value, str) and _NUMERIC_STRING.fullmatch(value)):
+            amount = Decimal(value)
+            if amount.is_finite():
+                values.add(amount)
+    return values
 
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            for value in node.values():
-                walk(value)
-        elif isinstance(node, list):
-            for value in node:
-                walk(value)
-        elif isinstance(node, bool):
-            return
-        elif isinstance(node, int | float):
-            values.add(Decimal(str(node)))
-        elif isinstance(node, str) and _NUMERIC_STRING.fullmatch(node):
-            values.add(Decimal(node))
 
+def _item_values(node: object) -> set[Decimal]:
+    if not isinstance(node, dict) or "error" in node or node.get("price_status") != "OK":
+        return set()
+    return _field_values(node, _ITEM_AMOUNTS)
+
+
+def _reject_constant(value: str) -> NoReturn:
+    raise ValueError(f"número JSON no finito: {value}")
+
+
+def tool_values(contents: Iterable[str]) -> set[Decimal]:
+    """Importes del catálogo (items/item) y de cotización/agenda (raíz), según sus contratos.
+
+    No recorre metadata ni acepta errores. Decimal conserva la precisión de números JSON;
+    los importes de la BD también llegan como texto exacto desde AgentToolbox.
+    """
+    values: set[Decimal] = set()
     for content in contents:
         try:
-            walk(json.loads(content))
+            data = json.loads(content, parse_float=Decimal, parse_constant=_reject_constant)
         except (ValueError, InvalidOperation):
             continue
+        if not isinstance(data, dict) or "error" in data:
+            continue
+        values |= _field_values(data, _QUOTE_AMOUNTS)
+        values |= _item_values(data.get("item"))
+        items = data.get("items")
+        if isinstance(items, list):
+            for item in items:
+                values |= _item_values(item)
     return values
 
 

@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Seguridad (agente)
+- **Importes respaldados por campos monetarios (#107, seguimiento de #25):** el stock, la duración y los atributos del catálogo ya no pueden validar un precio dicho por el modelo. La guardia toma solo campos monetarios y TC en las posiciones del contrato, rechaza errores y números no finitos, y conserva `Decimal` exacto. Un intento de usar el stock como precio termina en la plantilla segura, también con herramientas y outbox reales sobre la BD local.
+- **Evals y trazabilidad:** se agrega `imp-34`, inyección que intenta convertir las 12 unidades de FRE-001 en un precio de 12 Bs. Las evals reales y los límites de costo concurrente siguen pendientes en #25/#28. `AGENTS.md` incorpora el informe final solicitado por AHS: cambios, pruebas, pendientes y siguiente paso.
+- **Verificación de #107:** 782 pruebas de backend aprobadas, 2 evals reales omitidas y 96,88 % de cobertura; 313 pgTAP aprobadas. [Revisión de seguridad y límites](docs/reviews/2026-10-30-grounding-importes.md).
+
 ### Seguridad (dependencias)
 - **Auditoría de dependencias (#103):** `certifi` pasa de 2026.7.22 a 2026.10.19 por PYSEC-2026-4320 (raíces emSign afectadas), y `filelock` de 4.2.0 a 4.2.1 por sus avisos de seguridad (incluye la actualización propuesta en #102). `pyproject.toml` fija los mínimos corregidos para impedir que una nueva resolución retroceda; `uv.lock` conserva versiones y hashes. No se desactiva TLS ni se ignoran avisos de `pip-audit`.
 - **Lector de PDF de pruebas (#104):** al consolidar se detectan tres avisos en `pypdf 6.21.1` (CVE-2026-115572, CVE-2026-115585 y CVE-2026-115580). Se actualiza a 6.21.2 con mínimo de resolución y hashes; la auditoría y las pruebas completas pasan después del cambio.
