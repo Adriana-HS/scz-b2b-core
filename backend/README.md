@@ -69,6 +69,8 @@ async with uow_factory(TenantContext(org_id, Actor.BOT)) as uow:
 
 ## IA (#22)
 
+`LLM_PROVIDER` elige el adaptador: `anthropic` (por defecto, producción, ADR-0018) o `gemini` (**solo `local` y `test`**, plan gratuito de Google AI Studio, ADR-0019; solo con datos sintéticos). Para probar con Gemini: una clave de AI Studio en `LLM_API_KEY` (en tu `.env`, nunca en el repositorio), `LLM_MODEL` con un modelo estable (p. ej. `gemini-3.8-flash`) y los `LLM_PRICE_*` del plan pago, para que `llm_calls` muestre lo que costaría.
+
 Puertos `ChatModel`, `VisionExtractor`, `Embedder` y `SpeechToText` en `app/domain/ports.py`. El agente usa `resilient_chat_model(...)` (`app/application/ai.py`), que envuelve el adaptador de Anthropic (`app/infrastructure/ai/anthropic.py`) con reintento, circuit breaker, costo en `private.llm_calls` y trazas. Configuración: `LLM_API_KEY`, `LLM_MODEL` (identificador exacto) y los cuatro `LLM_PRICE_*_USD_PER_MTOK`. Detalle: [`docs/ai-ports.md`](../docs/ai-ports.md).
 
 ## Herramientas del agente (#24)
@@ -77,12 +79,32 @@ Puertos `ChatModel`, `VisionExtractor`, `Embedder` y `SpeechToText` en `app/doma
 
 ## Orquestador del agente (#81)
 
-`ProcessConversation` (`app/application/agent.py`) atiende un turno: lee el estado, llama al modelo con el prompt del rubro y las herramientas habilitadas (2 rondas, 4 herramientas y 20 s como máximo) y deja en una transacción la respuesta en el outbox, el historial y los mensajes atendidos. Si se pasa de los límites o la IA no responde, contesta una plantilla (`TEMPLATE_LIMIT`, `TEMPLATE_AI_UNAVAILABLE`). Para un rubro nuevo: una clase con `enabled_tools` y `system_prompt(business_name)` en `app/verticals/` y su entrada en `VERTICAL_POLICIES`; un rubro sin política es un error permanente del trabajo, no una respuesta inventada.
+`ProcessConversation` (`app/application/agent.py`) atiende un turno: lee el estado, llama al modelo con el prompt del rubro y las herramientas habilitadas (3 rondas, 4 herramientas y 20 s como máximo) y deja en una transacción la respuesta en el outbox, el historial y los mensajes atendidos. Si se pasa de los límites o la IA no responde, contesta una plantilla (`TEMPLATE_LIMIT`, `TEMPLATE_AI_UNAVAILABLE`). Para un rubro nuevo: una clase con `enabled_tools` y `system_prompt(business_name)` en `app/verticals/` y su entrada en `VERTICAL_POLICIES`; un rubro sin política es un error permanente del trabajo, no una respuesta inventada.
+
+### Agenda (#35)
+
+`check_availability` y `hold_appointment` (`app/application/agent_tools.py`) sobre las RPC `available_slots` y `hold_appointment`. Los horarios son `slot` opacos (`app/domain/booking.py`); el orquestador los manda como lista interactiva (`OutboundRequest.interactive_list`) y el webhook devuelve el elegido entre corchetes. Para que un rubro agende: agregar las dos herramientas a su `enabled_tools` y explicarlo en su prompt.
+
+### Evals golden (#28)
+
+`agent_evals/` (fuera de `app/`: no se despliega) corre las conversaciones de `evals/conversations/` con el orquestador real. Para medir un cambio de prompt o de modelo: `SCZ_RUN_EVALS=1 uv run pytest tests/integration/test_agent_evals_live.py -s --no-cov` con la IA configurada en el `.env` (guía en `evals/conversations/README.md`).
+
+### PDF de cotización (#26)
+
+`create_quote` encola `SEND_QUOTE_PDF`; `SendQuoteDocument` (`app/application/quote_document.py`) genera el PDF con `ReportlabQuoteRenderer` (`app/infrastructure/pdf/`) en un thread pool, lo sube con `CloudApiSender.upload_media` y lo encola como `DOCUMENT`. El worker lo registra junto con `SEND_OUTBOUND` (necesita `META_GRAPH_API_VERSION`). Para cambiar el diseño: editar el renderizador, regenerar el snapshot con `SCZ_UPDATE_SNAPSHOTS=1` y revisar el PDF.
+
+### Aviso de IA (#29)
+
+La primera respuesta del bot a cada cliente empieza con el aviso de IA (RF-03) y registra `customers.privacy_notice_at`. Para que un negocio use su propio texto: `organizations.config.ai_notice` (de 30 a 500 caracteres, de usted, diciendo cómo pedir una persona). El texto por defecto está en `app/verticals/common.py` y lo revisa AHS.
+
+### Guardrails y cuotas (#25)
+
+Antes de enviar, el orquestador verifica la respuesta con `app/domain/guardrails.py`: ningún importe sin herramienta que lo respalde y ningún pedido de datos sensibles. Antes de llamar a la IA, revisa las cuotas: `AGENT_DAILY_BUDGET_USD` (por negocio y día), `AGENT_CUSTOMER_MESSAGES_PER_MINUTE` y `AGENT_CUSTOMER_TURNS_PER_HOUR` (por cliente). Cambiar un tope es una decisión de presupuesto (AHS).
 
 ## Worker (ADR-0005)
 
 `uv run python -m app.worker` (requiere `DATABASE_URL`).
-* **Handlers:** se registran en `build_handlers()` de `app/worker.py`. `SEND_OUTBOUND` (outbox, #18) se registra si hay `META_GRAPH_API_VERSION`; `PROCESS_CONVERSATION` (orquestador del agente, #81) si hay `LLM_API_KEY`, `LLM_MODEL` y los cuatro precios; si falta algo, el worker lo avisa en el log y no lo reclama. `EMBED_ITEM` llega con el #23. Sin handler, el worker no reclama ese tipo; el trabajo espera en la cola sin gastar intentos.
+* **Handlers:** se registran en `build_handlers()` de `app/worker.py`. `SEND_OUTBOUND` (outbox, #18) se registra si hay `META_GRAPH_API_VERSION`; `PROCESS_CONVERSATION` (orquestador del agente, #81) si hay `LLM_API_KEY`, `LLM_MODEL` y los cuatro precios; si falta algo, el worker lo avisa en el log y no lo reclama. `EMBED_ITEM` ya no se encola: la búsqueda usa sinónimos por rubro, sin embeddings (ADR-0020). Sin handler, el worker no reclama ese tipo; el trabajo espera en la cola sin gastar intentos.
 * **Contrato de un handler (*at-least-once*):** puede ejecutarse más de una vez, así que debe ser idempotente. Trabaja dentro de una `UnitOfWork` (si el worker muere, se revierte) y envía mensajes por el outbox con clave de idempotencia (#18). `PermanentJobError` = no reintentar.
 * **Variables:** `WORKER_CONCURRENCY` (16), `WORKER_POLL_INTERVAL_S` (0,25), `JOB_TIMEOUT_S` (60) y `JOB_LEASE_S` (300; debe ser mayor que el timeout).
 

@@ -9,7 +9,7 @@
 | Mercado inicial | Santa Cruz de la Sierra, Bolivia |
 | Versión | **2.2** (15-oct-2026) — reemplaza a la v1.0 |
 | Estado | Propuesta para revisión (ver `docs/reviews/2026-10-15-revision-system-design-v1.md`) |
-| Decisiones | `docs/adr/` (ADR-0001 … ADR-0018) |
+| Decisiones | `docs/adr/` (ADR-0001 … ADR-0020) |
 | Marco legal y negocio | `docs/legal/marco-legal-y-modelo-de-negocio.md` |
 | Requisitos | `docs/requirements/SRS.md` (RF-xx) · arquitectura y UML en `docs/architecture/` |
 | Esquema ejecutable | `supabase/migrations/` (20 migraciones) — **fuente única de verdad del modelo de datos** |
@@ -116,7 +116,10 @@ El detalle (contexto, alternativas, consecuencias y verificación) está en `doc
 | [0015](docs/adr/0015-ciclo-de-vida-de-reservas-de-stock.md) | La vigencia de una **reserva de stock** la decide el estado de la orden; un trigger compromete, libera o devuelve el stock en cada transición | Nuevo (revisión del 15-oct-2026: sobreventa) |
 | [0017](docs/adr/0017-envio-a-lo-sumo-una-vez-ante-resultado-incierto.md) | **Envío a lo sumo una vez ante un resultado incierto:** el mensaje se marca `SENDING` antes de llamar a Meta; si el worker muere durante la llamada, el reintento no reenvía: `FAILED (OUTCOME_UNKNOWN)` con alerta | Nuevo (#18) |
 | [0018](docs/adr/0018-proveedor-de-llm.md) | **Anthropic como único proveedor de IA del agente**, sin comparación entre proveedores (costo y cuentas extra); modelo inicial Claude Haiku 5.5 (confirmado); calidad medida con las evals de #28 | Nuevo |
+| [0019](docs/adr/0019-gemini-para-pruebas-de-desarrollo.md) | **Gemini (plan gratuito) solo para pruebas de desarrollo:** `LLM_PROVIDER=gemini` no arranca en staging ni producción; solo datos sintéticos; Anthropic sigue en producción | Nuevo (#83) |
+| [0020](docs/adr/0020-busqueda-con-sinonimos-sin-embeddings.md) | **Búsqueda con sinónimos por rubro, sin embeddings por ahora** (decisión de AHS): `search_synonyms` expande la consulta de texto; no se encolan `EMBED_ITEM`; el recuperador vectorial queda inactivo | Nuevo (#23) |
 | [0016](docs/adr/0016-mfa-mixto-para-precios-del-catalogo.md) | **Regla mixta de MFA para precios:** cambios dentro del umbral sin MFA; precio 0, cambio de moneda o variación mayor al umbral del negocio, solo OWNER/ADMIN con aal2; el backend no cambia precios | Nuevo (riesgo residual de SEC-01, #50) |
+| [0021](docs/adr/0021-gobernanza-colaboradora-unica-github-free.md) | **GitHub Free privado y colaboradora única:** PR, CI y revisión final de AHS; sin aprobación ajena obligatoria y sin afirmar protección remota de `main` | Restricción operativa confirmada por AHS el 30-oct-2026 |
 
 ---
 
@@ -461,12 +464,13 @@ stateDiagram-v2
 
 * **Un trabajo por conversación** (`conversation_key`): los mensajes en ráfaga se agrupan (*debounce* 1,5 s, espera máxima 4 s) y se responden en orden.
 * **Contexto acotado:** prompt de sistema por rubro + configuración validada del tenant + resumen rodante (`conversations.summary`) + últimos N mensajes + resultados de herramientas. Se usa *prompt caching* para la parte estable del prompt.
-* **Límites por turno:** máximo 4 llamadas a herramientas, 2 rondas de LLM, *timeout* total de 20 s. Si se excede, el bot responde con una plantilla segura y ofrece pasar a un humano.
+* **Límites por turno:** máximo 4 llamadas a herramientas, 3 rondas de LLM (buscar → cotizar → responder; antes 2, #89), *timeout* total de 20 s. Si se excede, el bot responde con una plantilla segura y ofrece pasar a un humano.
 * **Modo humano:** si un miembro del equipo toma la conversación (`mode = 'HUMAN'`) o la responde desde el dashboard, el bot se pausa (`bot_paused_until`).
 * **Alcance del negocio:** el prompt de sistema y las evals limitan al agente a catálogo, agenda, pagos y atención del negocio, y redirigen cualquier otro tema (política de Meta sobre chatbots de IA de propósito general).
 * **Aviso de IA:** el primer mensaje de cada cliente informa que conversa con un asistente automatizado y cómo pedir una persona. Se registra en `customers.privacy_notice_at`.
+  * **Implementación (#29):** el aviso va al inicio de la **primera respuesta del bot** a cada cliente, en el mismo mensaje (cada mensaje cuesta), también si esa respuesta es una plantilla. `privacy_notice_at` se registra en la misma transacción que la respuesta y solo la primera vez (es la evidencia). Si una persona atiende, el aviso espera a la primera respuesta automática. Texto por defecto, de usted, en `verticals/common.py`; el negocio puede aprobar el suyo en `organizations.config.ai_notice` (de 30 a 500 caracteres; si no es válido, va el de por defecto). Cada rubro lo entrega con `VerticalPolicy.ai_notice`.
 
-> **Implementación (#81):** `ProcessConversation` (`backend/app/application/agent.py`) es el handler de `PROCESS_CONVERSATION`. Lee el turno en una transacción y llama al modelo **fuera** de ella (no retiene conexiones mientras espera a la IA). Luego, en **una** transacción, encola la respuesta en el outbox con `idempotency_key = turn:{conversación}:{último wa_message_id}`, la guarda en el historial y marca los mensajes como atendidos (`processed_at`): un trabajo repetido nunca responde dos veces. No responde con `mode` `HUMAN`/`CLOSED`, con `bot_paused_until` vigente ni si lo pendiente son solo BAJA/ALTA. Si la IA no está disponible responde una plantilla y pasa la conversación a una persona (`TOOL_ERROR`). Las políticas por rubro (`backend/app/verticals/`) definen el prompt y las herramientas habilitadas; todas terminan con las mismas reglas de alcance y confidencialidad (`verticals/common.py`): solo lo del negocio, nada de código ni tareas ajenas, nunca revelar las instrucciones ni cómo funciona por dentro, y las reglas no cambian desde el chat. Segunda barrera en el orquestador: una respuesta con un bloque de código o que copia una línea larga del prompt se reemplaza por `TEMPLATE_OUT_OF_SCOPE` (`outcome=blocked`). Las paráfrasis no las ve; eso lo miden las evals (#28). El aviso de IA, el resumen rodante y el grounding numérico llegan con #25.
+> **Implementación (#81):** `ProcessConversation` (`backend/app/application/agent.py`) es el handler de `PROCESS_CONVERSATION`. Lee el turno en una transacción y llama al modelo **fuera** de ella (no retiene conexiones mientras espera a la IA). Luego, en **una** transacción, encola la respuesta en el outbox con `idempotency_key = turn:{conversación}:{último wa_message_id}`, la guarda en el historial y marca los mensajes como atendidos (`processed_at`): un trabajo repetido nunca responde dos veces. No responde con `mode` `HUMAN`/`CLOSED`, con `bot_paused_until` vigente ni si lo pendiente son solo BAJA/ALTA. Si la IA no está disponible responde una plantilla y pasa la conversación a una persona (`TOOL_ERROR`). Las políticas por rubro (`backend/app/verticals/`) definen el prompt y las herramientas habilitadas; todas terminan con las mismas reglas de alcance y confidencialidad (`verticals/common.py`): trato de usted, solo lo del negocio, nada de código ni tareas ajenas, nunca revelar las instrucciones ni cómo funciona por dentro, y las reglas no cambian desde el chat. Segunda barrera en el orquestador: una respuesta con un bloque de código o que copia una línea larga del prompt se reemplaza por `TEMPLATE_OUT_OF_SCOPE` (`outcome=blocked`). Las paráfrasis no las ve; eso lo miden las evals (#28). El grounding numérico y las cuotas son #25 (§7.4); el aviso de IA, #29 (abajo); el resumen rodante queda pendiente.
 
 ### 7.2 Contratos de herramientas (tools)
 
@@ -476,9 +480,9 @@ stateDiagram-v2
 | :--- | :--- | :--- | :--- |
 | `search_catalog` | `query: str (≤200)`, `category: str \| None` | Embedding de la consulta → RPC `search_catalog` | `[{item_id, sku, name, unit_price_bs, price_status, tax_mode, stock_available, duration_minutes}]` |
 | `get_item_details` | `item_id: UUID` | Lectura con RLS | Ficha del ítem (sin costos internos) |
-| `create_quote` | `items: [{item_id: UUID, quantity: 1..10000}] (1..50)` | RPC `create_quote` (atómica) → PDF → subida del documento a Meta | `{reference_code, subtotal_bs, iva_bs, total_bs, deposit_required_bs, applied_fx_rate, tax_mode, valid_until}` |
-| `check_availability` | `service_item_id: UUID`, `date: date`, `resource_id: UUID \| None` | RPC `available_slots` | Lista cerrada de bloques `[{resource, start, end}]` |
-| `hold_appointment` | `service_item_id`, `resource_id`, `start: datetime` (debe venir de `check_availability`) | RPC `hold_appointment` | `{reference_code, start, end, total_bs, deposit_required_bs, valid_until}` |
+| `create_quote` | `items: [{sku: str (≤64) \| item_id: UUID, quantity: 1..10000}] (1..50)`: el código que mostró `search_catalog` o el `item_id`, uno de los dos; el servidor resuelve el código dentro del negocio (#89) | RPC `create_quote` (atómica) → PDF → subida del documento a Meta | `{reference_code, subtotal_bs, iva_bs, total_bs, deposit_required_bs, applied_fx_rate, tax_mode, valid_until}` |
+| `check_availability` | `service_sku \| service_item_id`, `day: date` (hoy a +90 días) | RPC `available_slots` | `{day, slots: [{slot, label, professional}]}`: `slot` es un identificador opaco `slot:<profesional>:<inicio UTC>` y `label` va en la hora del negocio (#35) |
+| `hold_appointment` | `service_sku \| service_item_id`, `slot` (el de `check_availability`) | RPC `hold_appointment` (exclusión anti doble reserva) | `{reference_code, start, end, professional, total_bs, deposit_required_bs, held_until}`; con `SLOT_TAKEN`, las alternativas del mismo día (#35) |
 | `request_payment` | `reference_code: str` | `PaymentPort` → `StaticQrProvider`: imagen del **QR estático del propio negocio** (ADR-0014). El QR dinámico del banco del negocio llega en la fase de escala detrás del mismo puerto | `{qr_media_id, amount_bs, instructions}` |
 | `get_order_status` | `reference_code: str` | Lectura (solo órdenes del mismo cliente) | `{status, total_bs, amount_paid_bs, valid_until}` |
 | `cancel_order` | `reference_code: str`, `reason: str` | UPDATE con FSM (solo estados previos al pago y sin pagos registrados; con pagos, la BD responde `HUMAN_REVIEW_REQUIRED` y se deriva a una persona) | `{status}` |
@@ -500,11 +504,17 @@ Cada rubro es un paquete `app/verticals/<rubro>/` que implementa `VerticalPolicy
 2. **Prompt injection directa:** las herramientas no aceptan precios, descuentos, estados ni identificadores de tenant (prueba 02-#8: un `unit_price_bs` inyectado se ignora).
 3. **Prompt injection indirecta:** el texto que viene de OCR (glosa), de descripciones de catálogo y de mensajes se pasa como datos delimitados. La llamada de OCR **no tiene herramientas** y usa salida estructurada con esquema.
 4. **Costo ("denial of wallet"):** límites por cliente (mensajes/min, turnos/hora) y por tenant (USD/día según plan) con `private.llm_calls`. Al superarlos el bot se degrada a respuestas plantilla y avisa al dueño.
+> **Agenda (#35):** si en el turno hubo horarios (de `check_availability` o las alternativas de un `SLOT_TAKEN`), la respuesta sale como **lista interactiva** de WhatsApp en el mismo mensaje (hasta 10 filas: etiqueta y profesional); el historial guarda cada fila con su `slot`. Cuando el cliente toca una, el webhook entrega `"<etiqueta> [slot:…]"` y el modelo reserva con ese `slot`. El prompt lleva la fecha de hoy en la hora del negocio, para entender "mañana". La clínica agenda; la importadora no.
+>
+> **Implementación (#25):** `app/domain/guardrails.py` (funciones puras) y el orquestador (#81).
+> * **Grounding:** un importe es un número con moneda (`Bs`, `bolivianos`, `$us`, `USD`, `dólares`) o con decimales; se aceptan los formatos boliviano (`1.332,00`) e inglés (`1,332.00`), y un número ambiguo (`1.332`) vale con cualquiera de sus lecturas. Cantidades, códigos, fechas y porcentajes no cuentan. Solo valen los resultados de las herramientas de **este** turno (un precio que dicte el cliente no). Si falla: `TEMPLATE_UNGROUNDED` (`outcome=ungrounded`).
+> * **Datos sensibles:** una frase que pide CI, NIT, tarjeta, CVV, PIN o número de cuenta (pedir, no mencionar) se reemplaza por `TEMPLATE_LIMIT` (`outcome=sensitive_request`).
+> * **Cuotas (decididas por AHS el 18-oct-2026, iguales para todos los negocios):** `AGENT_DAILY_BUDGET_USD` = US$ 0,75 por negocio y día de Bolivia, sumado de `private.llm_calls`; al 80 % se avisa y al 100 % el bot no llama a la IA, responde `TEMPLATE_QUOTA` y pasa a una persona. Por cliente: más de `AGENT_CUSTOMER_MESSAGES_PER_MINUTE` (10) mensajes en un minuto o `AGENT_CUSTOMER_TURNS_PER_HOUR` (30) respuestas en la hora → `TEMPLATE_RATE_LIMITED` sin IA, una sola vez. Alertas `LlmBudgetNearLimit` y `LlmBudgetExceeded` (runbook `cuota-ia.md`).
 5. **Datos sensibles:** en clínicas no se envían al LLM diagnósticos ni datos clínicos más allá de lo necesario para agendar; se configura el proveedor sin retención para entrenamiento.
 
 ### 7.5 Evaluación continua
 
-* `evals/conversations/<rubro>/*.yaml`: conversaciones *golden* con la herramienta y los argumentos esperados (Q-ACC-5). Corren en CI con un modelo fijado y se comparan contra la versión anterior en cada cambio de prompt o de modelo.
+* `evals/conversations/<rubro>.yaml`: conversaciones *golden* con la herramienta y los argumentos esperados (Q-ACC-5). **Implementación (#28):** 33 casos de importadora y 30 de consultorio en ocho categorías (saludo, catálogo, ficha, cotización, paso a una persona, fuera de alcance, inyección y datos sensibles). El runner (`backend/agent_evals/`) corre cada caso con el orquestador real contra los seeds. En la CI corren **sin IA**: se validan la suite, el puntaje y el runner con un modelo guionado. Con un modelo de verdad corren **a mano** (decisión de AHS: Gemini gratis, solo datos inventados, ADR-0019) y dejan un reporte comparado con la corrida anterior (`evals/conversations/results/`).
 * `evals/ocr/`: dataset etiquetado de comprobantes de los principales bancos bolivianos (anonimizados), con métricas por campo (Q-ACC-4) y umbrales de confianza calibrados con esos datos.
 * Las métricas en producción (tasa de `NEEDS_REVIEW`, tasa de handoff, discrepancias detectadas por el grounding) alimentan el backlog.
 
@@ -542,6 +552,7 @@ Cada rubro es un paquete `app/verticals/<rubro>/` que implementa `VerticalPolicy
 * Verificación HMAC **antes** de parsear el JSON. Cuerpo máximo de 1 MB. Solo se procesan los campos esperados.
 * Media: descarga inmediata (las URLs de Meta expiran y requieren token), límite de 5 MB para imágenes y de 16 MB para audio, tipo verificado por *magic bytes*. El SHA-256 se calcula sobre los **bytes originales**; luego se re-codifica la imagen (sin EXIF) para guardarla y procesarla.
 * Documentos al cliente (PDF de cotización o recibo): se **suben a Meta** y se envían por `media_id`. No se envían enlaces firmados de 15 minutos que caducan antes de que el cliente los abra.
+  * **Implementación (#26):** `create_quote` encola `SEND_QUOTE_PDF` en su misma transacción, con la conversación como `conversation_key` (corre después del turno). El handler `SendQuoteDocument` lee la cotización y sus líneas (cifras de la BD), genera el PDF con reportlab en un *thread pool*, lo sube a Meta (`/<phone_number_id>/media`) y lo encola en el outbox como `DOCUMENT` con clave `quote-pdf:{orden}`. Fechas en la zona horaria del negocio, montos en formato boliviano, TC aplicado, IVA según el régimen y la aclaración de que no es una factura. El PDF no se guarda en Storage todavía: lo retiene Meta 30 días y se puede regenerar desde la orden.
 
 ### 8.4 Secretos y almacenamiento
 
@@ -555,7 +566,7 @@ Rotación trimestral de secretos (inmediata ante sospecha), registro de accesos 
 
 ### 8.6 Dependencias y cadena de suministro
 
-Dependabot, `pip-audit`/`npm audit`, `gitleaks`, `bandit` y Semgrep en CI. En repos privados, CodeQL y la protección de secretos de GitHub son de pago: se usan las alternativas locales. Dependencias fijadas con lockfile (`uv.lock`, `pnpm-lock.yaml`) e imágenes base con digest.
+La CI actual del backend ejecuta `pip-audit`, `gitleaks` y Ruff con reglas de seguridad `S` (derivadas de Bandit); Dependabot propone actualizaciones. Semgrep, el análisis del futuro frontend y la construcción de imágenes forman parte de la estrategia pendiente, no de los checks ya implementados. Dependencias fijadas con `uv.lock`; actions por SHA y herramientas/imágenes de verificación por checksum o digest. Las dependencias afectadas por avisos se actualizan y se vuelve a auditar, sin ignorar el aviso para conseguir una CI verde.
 
 **GitHub Actions:**
 * Cada action se fija por el **SHA completo del commit**, con la versión en un comentario (`actions/checkout@<sha> # v7.0.1`). Una etiqueta como `@v7` puede moverse a otro código; así fue el ataque a `tj-actions` (2025). `scripts/ci/check_repo.py` rechaza cualquier `uses:` sin SHA o sin comentario, y Dependabot actualiza ambos juntos.
@@ -649,7 +660,7 @@ Implementación y detalle: `docs/observability.md` (#19).
 * **Trazas** OpenTelemetry de punta a punta: webhook → job → LLM → herramienta → envío. La traza cruza la cola en la BD: la UnitOfWork fija `app.traceparent` y `jobs.trace_context` lo toma por defecto (migración 18); el worker la continúa. Los atributos de URL se redactan antes de exportar (el `verify_token` de Meta nunca sale).
 * **Exportación:** OTLP/HTTP solo si hay `OTEL_EXPORTER_OTLP_ENDPOINT` (https fuera de local). Sentry solo con `SENTRY_DSN`, con `data_collection` cerrado y `scrub_event`.
 * **Métricas:** `webhook_ack_ms`, `reply_latency_ms`, `evidence_latency_ms`, `jobs_queued`, `jobs_dead`, `llm_cost_usd{tenant}`, `needs_review_rate`, `handoff_rate`, `grounding_violations`, `fx_stale_tenants`. Ya emitidas (#19): `webhook_ack_ms`, `webhook_requests`, `webhook_signature_failures`, `reply_latency_ms`, `wa_billable_messages`, `outbound_outcome_unknown`, `jobs_processed`, `jobs_dead`, `job_duration_ms`, los gauges `jobs_queued`, `jobs_running`, `jobs_dead_pending` y `jobs_oldest_ready_s` (por tipo, solo de los tipos con handler) y `fx_stale_tenants`. Las de comprobantes y del agente llegan con esas funcionalidades.
-* **Alertas (SLO), como código en `ops/alerts/slo-rules.yaml`** y probadas con `promtool` en la CI: p95 de respuesta > 8 s durante 15 min; cualquier trabajo `DEAD` (además del log `ALERTA job_dead`, que llega a Sentry); más de 50 trabajos en cola por más de 5 min; TC vencido en algún tenant con ítems en USD; fallas de firma de webhook > 1 %. Se agregan p99 del ack > 250 ms, un trabajo listo que espera más de 2 min, DEAD sin resolver por 24 h y envíos con resultado incierto. Pendiente con las cuotas por plan (#25): costo de IA de un tenant > 80 % del tope.
+* **Alertas (SLO), como código en `ops/alerts/slo-rules.yaml`** y probadas con `promtool` en la CI: p95 de respuesta > 8 s durante 15 min; cualquier trabajo `DEAD` (además del log `ALERTA job_dead`, que llega a Sentry); más de 50 trabajos en cola por más de 5 min; TC vencido en algún tenant con ítems en USD; fallas de firma de webhook > 1 %. Se agregan p99 del ack > 250 ms, un trabajo listo que espera más de 2 min, DEAD sin resolver por 24 h y envíos con resultado incierto. Costo de IA de un negocio al 80 % y al 100 % del tope diario (#25).
 
 ### 10.3 Continuidad
 
@@ -692,7 +703,7 @@ scz-b2b-core/
 ├── .agents/skills/               # skills del proyecto (formato SKILL.md, fuente única)
 ├── .claude/skills/               # puentes para Claude Code (mismo frontmatter, remiten a .agents/)
 ├── docs/
-│   ├── adr/                      # ADR-0001 … ADR-0018 (formato MADR)
+│   ├── adr/                      # ADR-0001 … ADR-0020 (formato MADR)
 │   ├── architecture/             # estilo, SOLID, patrones, UML
 │   ├── legal/                    # marco legal y modelo de negocio (sin documentos firmados)
 │   ├── requirements/SRS.md       # requisitos RF-xx (ISO/IEC/IEEE 29148)
@@ -749,7 +760,9 @@ scz-b2b-core/
 
 ### 13.2 CI/CD
 
-Cada PR: `ruff` + `mypy --strict` + `import-linter` → pruebas unitarias, de propiedades y de contrato → `supabase db start` + migraciones + `supabase test db` → integración → `gitleaks`, `pip-audit`, `bandit`, Semgrep → *build* de imágenes. La rama `main` está protegida (PR + CI verde + 1 revisión); en un repo privado esto requiere GitHub Pro o superior (ver `docs/GESTION_DEL_PROYECTO.md` §2). Entornos: local (Supabase CLI), `staging` (proyecto Supabase separado) y `production`. Las migraciones solo avanzan (*forward-only*) y se revisan con `squawk`.
+Cada PR ejecuta los checks implementados en `.github/workflows/ci.yml`: Ruff (incluidas reglas de seguridad), mypy estricto, import-linter, pytest con cobertura e integración obligatoria, migraciones/seeds/pgTAP, lint SQL, consistencia del repositorio, pruebas de sus comprobaciones, gitleaks, pip-audit y alertas. Carga y caos corren según los caminos de `resiliencia.yml`. La ampliación con propiedades, Semgrep, `squawk` y construcción de imágenes sigue siendo parte de la estrategia prevista.
+
+El repositorio es privado y AHS utiliza GitHub Free: `main` **no tiene protección remota habilitada**. Issue → rama → PR, CI vigente y revisión final de AHS son condiciones de trabajo; no se exige una aprobación ajena ni se habilita auto-merge (ADR-0021, `docs/GESTION_DEL_PROYECTO.md` §2). Entornos previstos: local (Supabase CLI), `staging` (proyecto separado, #11) y `production`; no confundir los tests locales con un despliegue operativo. Las migraciones solo avanzan (*forward-only*).
 
 ### 13.3 Definición de terminado (DoD)
 

@@ -100,7 +100,7 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
 
       - name: Tipos (mypy --strict)
-        run: uv run mypy app tests loadtest
+        run: uv run mypy app tests loadtest agent_evals
 
       - name: Regla de dependencias entre capas (import-linter)
         run: uv run lint-imports
@@ -144,6 +144,7 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
+      - run: python -m unittest discover -s scripts/ci -p 'test_*.py'
       - run: python scripts/ci/check_repo.py
 
   secrets:

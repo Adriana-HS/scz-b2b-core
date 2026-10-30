@@ -21,7 +21,7 @@ Lo que el proyecto **no controla** y puede cambiar: regulación, tarifas, polít
 | EXT-10 | Tipo de cambio flotante desde jun-2026; el TCO se publica cada día hábil | Medio | Historial de TC + control de antigüedad (ADR-0007) | Continuo (job diario) |
 | EXT-11 | Pagos al exterior con tarjeta boliviana: débito con tope de US$ 500; crédito según el banco | Medio | Pagar Meta, Supabase y el LLM con tarjeta de **crédito**; prever el costo en Bs | Semestral |
 | EXT-12 | Bolivia sin ley general de datos personales; proyecto de ley de IA en curso ⚖️ | Medio | Privacidad por diseño + aviso de IA (SYSTEM_DESIGN §8.7) | Semestral |
-| EXT-13 | GitHub Free: sin ramas protegidas en repos privados; CodeQL y secret scanning de pago en privados | Bajo | GitHub Pro (gratis con el Student Pack) o disciplina + gitleaks/bandit/semgrep | Anual |
+| EXT-13 | GitHub Free: sin protección remota de ramas en este repositorio privado; quien crea un PR no puede aprobarlo como segunda persona | Medio | AHS es la única colaboradora y no tiene Pro: PR + CI + revisión final de AHS y hooks, con el riesgo residual explícito (ADR-0021; confirmado el 30-oct-2026) | Si cambia el plan/equipo; anual |
 | EXT-14 | Proveedor de LLM: precios, límites de tasa y retiro de modelos cambian | Medio | Puerto `LLMPort`, modelo fijado por versión, evals antes de cambiar, costo medido | Mensual |
 | EXT-15 | Supabase: el plan gratuito pausa proyectos; PITR es un add-on | Bajo | Plan Pro en producción (ADR-0010) | Anual |
 | EXT-17 | Supabase deja de exponer tablas nuevas de `public` a la Data API sin GRANT explícito (obligatorio en todos los proyectos desde el 30-oct-2026). [Changelog](https://supabase.com/changelog) | Bajo | El esquema ya revoca los permisos por defecto y otorga GRANT explícitos; la prueba `05_schema_lint` verifica que `anon` no tenga privilegios | Con cada cambio de la CLI o la plataforma |
@@ -102,7 +102,7 @@ Fuentes: [Guía técnica OpenBCB v1.0](https://www.bcb.gob.bo/webdocs/open_bcb/G
 ## 5. Plataformas de desarrollo
 
 * **GitHub (repo privado, plan Free):** las ramas protegidas en repos privados requieren GitHub Pro, Team o Enterprise. — [GitHub Docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches). El escaneo de código con CodeQL y la protección de secretos en repos privados son productos de pago (GitHub Code Security / Secret Protection). Issues y Projects están incluidos.
-  → Usar el **GitHub Student Developer Pack** (incluye GitHub Pro) si alguien del equipo es estudiante; si no, gitleaks + bandit + semgrep en CI y la regla de equipo "nunca push directo a `main`".
+  → **Situación confirmada por AHS el 30-oct-2026:** repositorio privado, única dueña y colaboradora, sin Pro. Se mantienen PR + CI + revisión final propia y hooks locales, con la limitación de protección remota explícita (ADR-0021). La CI actual usa gitleaks, pip-audit y Ruff con reglas de seguridad; Semgrep sigue pendiente. Si cambia el plan, se verifican y habilitan las reglas compatibles; no se cambia la visibilidad para conseguirlas.
 * **Proveedor de LLM:** las tarifas, los límites de tasa y las fechas de retiro de modelos cambian.
   → `LLMPort` con modelo fijado por identificador exacto, evals obligatorias antes de cambiar de modelo, costo medido en `private.llm_calls` y alerta por tenant.
 * **Supabase:** el plan gratuito pausa los proyectos tras 7 días de inactividad. Pro cuesta US$ 25/mes; PITR es un add-on de ≈ US$ 100/mes. — [Makerkit](https://makerkit.dev/blog/saas/supabase-pricing)

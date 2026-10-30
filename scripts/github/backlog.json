@@ -145,13 +145,14 @@
   "issues": [
     {
       "milestone": "Fase 0 · Fundaciones",
-      "title": "Configurar repo privado: GitHub Pro/Student Pack, reglas de rama, secretos",
+      "title": "Configurar repositorio privado con CI y revisión de AHS en GitHub Free",
       "labels": [
         "type:chore",
         "area:ops",
         "prio:M"
       ],
-      "body": "**Requisitos / referencias:** docs/GESTION_DEL_PROYECTO.md §2, EXT-13\n\n### Objetivo\nDejar el repositorio privado con protección de `main` y secretos de Actions.\n\n### Criterios de aceptación\n- [ ] Repo privado\n- [ ] GitHub Pro (Student Developer Pack) activo o decisión documentada de no usarlo\n- [ ] Regla: PR + CI verde + 1 revisión para `main`\n- [ ] Dependabot habilitado\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._"
+      "body": "**Requisitos / referencias:** docs/GESTION_DEL_PROYECTO.md §2, EXT-13, ADR-0021, #104.\n\n### Objetivo\nMantener el repositorio privado con CI, Dependabot y revisión final de AHS, única dueña y colaboradora, dentro de las capacidades de GitHub Free.\n\n### Criterios de aceptación\n- [x] Repositorio privado.\n- [x] CI y Dependabot habilitados.\n- [ ] ADR-0021 y documentación integrados en main: PR, checks vigentes y revisión final de AHS, sin aprobación ajena obligatoria.\n- [ ] Registrar que main no tiene protección remota; los hooks locales no equivalen a una regla aplicada por GitHub.\n\n### Trazabilidad\nReabierto el 30-oct-2026: el texto anterior marcaba como implementada la regla remota «PR + CI + 1 revisión», pero la API devuelve protected=false y AHS confirma GitHub Free con titularidad única. #104 alinea el proceso; no se contrata Pro ni se cambia la visibilidad.\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._",
+      "replaces": "Configurar repo privado: GitHub Pro/Student Pack, reglas de rama, secretos"
     },
     {
       "milestone": "Fase 0 · Fundaciones",
@@ -395,14 +396,15 @@
     },
     {
       "milestone": "Fase 2 · Agente MVP (importadora)",
-      "title": "Job EMBED_ITEM y búsqueda híbrida desde la tool",
+      "title": "Búsqueda de catálogo con sinónimos por rubro y evaluación MRR@5",
       "labels": [
         "type:feature",
         "area:ia",
         "area:db",
         "prio:M"
       ],
-      "body": "**Requisitos / referencias:** RF-11, ADR-0003\n\n### Objetivo\nEmbeddings mantenidos automáticamente y búsqueda de calidad.\n\n### Criterios de aceptación\n- [ ] Evaluación de 2 modelos de embeddings (P-4)\n- [ ] MRR@5 ≥ 0,8 en evals/search\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._"
+      "body": "**Requisitos / referencias:** RF-11, ADR-0003 y ADR-0020; migración 21, evals/search; #104.\n\n### Objetivo\nMejorar la búsqueda de catálogo con sinónimos por rubro en PostgreSQL, sin cuentas adicionales ni envío de consultas a un proveedor de embeddings.\n\n### Criterios de aceptación\n- [ ] Integrar la expansión de sinónimos conservando aislamiento de tenant, permisos y búsqueda por SKU/texto.\n- [ ] MRR@5 ≥ 0,8 por rubro en evals/search, con comparación frente a la búsqueda sin sinónimos.\n- [ ] No encolar trabajos EMBED_ITEM sin procesador; migración y pgTAP aprobados.\n- [ ] Documentar límites del dataset sintético y el criterio para reconsiderar embeddings con un nuevo ADR.\n\n### Trazabilidad\nEl objetivo original «Job EMBED_ITEM y búsqueda híbrida desde la tool» se ajusta a la decisión de AHS del 18-oct-2026, aceptada en ADR-0020. La selección de dos modelos de embeddings queda diferida: no se declara implementada. Se revisará si las consultas anonimizadas del piloto no alcanzan MRR@5 de 0,8.\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._",
+      "replaces": "Job EMBED_ITEM y búsqueda híbrida desde la tool"
     },
     {
       "milestone": "Fase 2 · Agente MVP (importadora)",
@@ -662,6 +664,46 @@
         "prio:M"
       ],
       "body": "**Requisitos / referencias:** RF-02, RF-04, RF-09, SYSTEM_DESIGN §7.1, §7.2 y §10.3, ADR-0005, ADR-0017, ADR-0018\n\n### Objetivo\nQue el bot responda: el handler `PROCESS_CONVERSATION` del worker arma cada turno del agente con los mensajes pendientes, llama al modelo con las herramientas de #24 y envía **una** respuesta por el outbox.\n\n### Alcance\n- **Prompt:** sistema por rubro, configuración validada del negocio, resumen rodante (`conversations.summary`) y últimos N mensajes. La parte estable va cacheada.\n- **Modelo:** `resilient_chat_model` (#22) con Claude Haiku 5.5 (ADR-0018): reintento, circuit breaker, costo en `llm_calls` y trazas.\n- **Herramientas:** `AgentToolbox` (#24) con el `TurnContext` del servidor.\n- **Respuesta:** por el outbox con `idempotency_key` = conversación + último `wa_message_id` consumido.\n\nDepende de #24. Lo completan #25 (guardrails y cuotas), #26 (PDF) y #29 (aviso de IA).\n\n### Criterios de aceptación\n- [ ] Un turno consume los mensajes entrantes pendientes (`processed_at`) en orden y deja una sola respuesta en el outbox; si el trabajo se repite, no duplica la respuesta.\n- [ ] Límites por turno: máximo 4 llamadas a herramientas, 2 rondas de LLM y 20 s; si se exceden, plantilla segura y oferta de pasar a una persona.\n- [ ] Si la conversación está en modo `HUMAN` o `bot_paused_until` está vigente, el bot no responde.\n- [ ] Si el modelo no está disponible (circuito abierto o timeout), plantilla y paso a una persona (§10.3).\n- [ ] El costo de cada turno queda en `private.llm_calls` con su tenant y su conversación.\n- [ ] Pruebas con un ChatModel guionado (sin cuenta de IA) y de integración: webhook → trabajo → respuesta en el outbox.\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._"
+    },
+    {
+      "milestone": "Fase 2 · Agente MVP (importadora)",
+      "title": "Adaptador de Gemini (Google AI Studio) para pruebas de desarrollo del agente",
+      "labels": [
+        "type:feature",
+        "area:ia",
+        "prio:M"
+      ],
+      "body": "**Requisitos / referencias:** SYSTEM_DESIGN §7.1 y §8.7, ADR-0018, principios-y-patrones §2.1, #22, #81\n\n### Objetivo\nProbar el agente sin pagar: un segundo adaptador del puerto `ChatModel` para la API de Gemini (plan gratuito de Google AI Studio). Anthropic sigue siendo el proveedor de producción (ADR-0018); este adaptador es solo para desarrollo.\n\n### Alcance\n- `GeminiChatModel` (generateContent con httpx, sin SDK): prompt de sistema, historial, herramientas con su JSON Schema, firmas de pensamiento (`thoughtSignature`) devueltas en la misma ronda, uso de tokens y clasificación de errores con código estable.\n- `LLM_PROVIDER` = `anthropic` (por defecto) o `gemini`; el worker elige el adaptador.\n- **Privacidad:** en el plan gratuito Google usa lo enviado para mejorar sus productos y puede revisarlo una persona. Por eso `gemini` solo se acepta con `ENVIRONMENT` `local` o `test` y solo con datos sintéticos (seeds).\n- ADR nuevo que amplía el ADR-0018.\n\n### Criterios de aceptación\n- [ ] La suite de contrato de `ChatModel` pasa también con Gemini (con un doble de HTTP).\n- [ ] Una llamada a herramienta conserva su firma y vuelve en la ronda siguiente; sin firma no se inventa una.\n- [ ] 429 y 5xx son transitorios; 400, 401/403 y 404 son permanentes; la clave nunca aparece en un error ni en la URL.\n- [ ] Con `LLM_PROVIDER=gemini` en `staging` o `production` el proceso no arranca.\n- [ ] Costo por llamada en `private.llm_calls` con `provider=gemini`.\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._"
+    },
+    {
+      "milestone": "Fase 2 · Agente MVP (importadora)",
+      "title": "Cotizar por código (SKU) y hasta 3 rondas por turno del agente",
+      "labels": [
+        "type:feature",
+        "area:ia",
+        "prio:M"
+      ],
+      "body": "**Requisitos / referencias:** RF-20, SYSTEM_DESIGN §7.1 y §7.2, #81, #24, #28\n\n### Problema\nPara cotizar, el modelo necesita el `item_id` que solo trae `search_catalog`, y ese id no queda en el historial (solo texto). Buscar → cotizar → responder son 3 rondas y el límite de §7.1 es 2: hoy el bot no completa una cotización en un turno y responde la plantilla de \"pasar a una persona\". Lo detectó el diseño de las evals (#28).\n\n### Decisión de AHS (18-oct-2026): las dos\n- `create_quote` acepta el **código del producto (SKU)** que el bot ya mostró al cliente; el servidor lo resuelve dentro del catálogo del negocio (nunca de otro). Sigue aceptando `item_id`.\n- Hasta **3 rondas** del modelo por turno (antes 2); el tope de 4 herramientas y de 20 s no cambia.\n\n### Criterios de aceptación\n- [ ] Una cotización por SKU se completa en una ronda de herramientas + respuesta.\n- [ ] Un SKU de otro negocio, inactivo o inexistente da ITEM_NOT_FOUND, sin detalle.\n- [ ] Exactamente uno de `sku` o `item_id` por línea (Pydantic, `extra=\"forbid\"`).\n- [ ] 3 rondas como máximo; con la tercera pidiendo herramientas, plantilla.\n\n_Definición de terminado: SYSTEM_DESIGN.md §13.3._\n"
+    },
+    {
+      "milestone": "Fase 0 · Fundaciones",
+      "title": "Actualizar certifi y filelock y restablecer la auditoría de dependencias",
+      "labels": [
+        "type:bug",
+        "area:security",
+        "prio:M"
+      ],
+      "body": "## Problema\n\nLa CI de los PRs de dependencias falla en pip-audit porque backend/uv.lock fija certifi 2026.7.22. El aviso PYSEC-2026-4320 / GHSA-6q48-6c7w-9gw2 describe certificados raíz afectados y recomienda certifi 2026.10.19 o posterior.\n\nReferencia: SYSTEM_DESIGN.md §8.6 y §13.2; ejecución https://github.com/Adriana-HS/scz-b2b-core/actions/runs/40831178362; aviso del mantenedor https://github.com/certifi/python-certifi/security/advisories/GHSA-6q48-6c7w-9gw2.\n\n## Alcance\n\nLa reproducción local también detecta avisos de filelock 4.2.0; la versión corregida 4.2.1 ya está propuesta en #102. Actualizar únicamente certifi y filelock y su resolución. Conservar TLS verificado, los controles de auditoría y el resto del alcance del MVP.\n\n## Criterios de aceptación\n\n- [ ] Reproducir el hallazgo con el lockfile actual.\n- [ ] Resolver certifi y filelock en versiones corregidas, con hashes verificables y sin actualizaciones ajenas.\n- [ ] pip-audit sin avisos no justificados; no ignorar el identificador.\n- [ ] Ruff, mypy, import-linter y pruebas backend aprobados.\n- [ ] Documentar causa, corrección y verificación en CHANGELOG y PR.\n\nDefinición de terminado: SYSTEM_DESIGN.md §13.3.\n"
+    },
+    {
+      "milestone": "Fase 2 · Agente MVP (importadora)",
+      "title": "Consolidar el agente y documentar la operación segura con colaboradora única",
+      "labels": [
+        "type:chore",
+        "area:security",
+        "prio:M"
+      ],
+      "body": "## Objetivo\n\nConsolidar en una rama basada en main las funcionalidades ya desarrolladas de los issues #83, #25, #29, #26, #23, #89, #28 y #35, conservando la arquitectura hexagonal y los controles de seguridad.\n\nReferencias: SRS RF-02/03/07/09/20/22/23/51; SYSTEM_DESIGN.md §7, §8 y §13; ADR-0019/0020 de las ramas existentes. PRs de origen: #84–88, #90–92.\n\n## Criterios de aceptación\n\n- [ ] Integración sin pérdida de funcionalidades ni cambios a migraciones ya existentes.\n- [ ] Revisión de seguridad del diff con evidencia, límites y seguimiento de los hallazgos.\n- [ ] Pruebas automatizadas de BD/backend, lint, tipos, dependencias entre capas y auditoría de paquetes aprobados.\n- [ ] Evals con IA real explícitamente pendientes por decisión de AHS; no declarar superada la calidad del modelo sin esa corrida.\n- [ ] Documentar el flujo de AHS como única colaboradora en un repositorio privado con GitHub Free, sin exigir una aprobación ajena ni afirmar que hay protección de main aplicada por GitHub.\n- [ ] Control local de documentos sin interferencia de exports o caches ignorados.\n- [ ] Informe de arquitectura y escalabilidad con capacidades medidas y pendientes.\n- [ ] Actualizar el tablero y la trazabilidad sin cerrar issues cuyos criterios sigan pendientes.\n\nNo incluye despliegue, acceso a datos reales, contratación de Pro ni cambios en el alcance de pagos del MVP.\n"
     }
   ]
 }

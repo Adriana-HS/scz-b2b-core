@@ -11,9 +11,9 @@ En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP
 
 ### Qué corre la CI (`.github/workflows/ci.yml`)
 
-| Job | Qué verifica | Bloquea el PR |
+| Job | Qué verifica | Exigido antes de fusionar |
 | :--- | :--- | :---: |
-| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 297 pruebas pgTAP | Sí |
+| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 313 pruebas pgTAP | Sí |
 | `database` → lint | `supabase db lint --fail-on error` (plpgsql_check) sobre las funciones | Sí (el primer reporte, del 16-oct-2026, salió sin errores) |
 | `backend` | `ruff`, `mypy --strict`, `import-linter`, `pytest` (cobertura ≥ 85 %) y `pip-audit` sobre `backend/` (ver abajo) | Sí |
 | `alerts` | `promtool check rules` y `promtool test rules` sobre `ops/alerts/` (imagen oficial de Prometheus fijada por digest): sintaxis y disparo de cada alerta con series sintéticas | Sí |
@@ -22,6 +22,10 @@ En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP
 | `secrets` | gitleaks sobre todo el historial (binario verificado por sha256). `.gitleaksignore` guarda solo las huellas de falsos positivos revisados uno por uno (commit:archivo:regla:línea), nunca reglas ni carpetas enteras | Sí |
 
 La versión de Supabase CLI está fijada en `SUPABASE_CLI_VERSION`. Se actualiza en un PR propio, para que un cambio de la CLI no se mezcle con un cambio del esquema.
+
+En GitHub Free privado estos checks no están impuestos por protección remota: AHS debe comprobar el commit y su resultado antes de fusionar (ADR-0021). El job `repo` ejecuta también las tres regresiones de `scripts/ci/test_check_repo.py`: ignora `exports/` y `tmp/` de la raíz, pero sigue rechazando enlaces rotos de las fuentes. Esas carpetas locales ya están excluidas de Git.
+
+Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para pgTAP y otra corrida limpia para la integración de backend, o reiniciar solo esa BD local dedicada entre ambas. Los tests de backend dejan trabajos sintéticos de cola: ejecutarlos antes de pgTAP sobre la misma BD sin reinicializar no reproduce el aislamiento entre jobs de CI. Nunca reinicializar staging ni producción para estas pruebas.
 
 | Archivo | Cubre | Pruebas |
 | :--- | :--- | ---: |
@@ -43,7 +47,8 @@ La versión de Supabase CLI está fijada en `SUPABASE_CLI_VERSION`. Se actualiza
 | `16_llm_calls.test.sql` | #22: el backend registra el costo de IA en su tenant y no en otro; la conversación debe ser del mismo negocio (FK compuesta, migración 19); tokens, costo y latencia no negativos; aislamiento | 9 |
 | `17_seeds.test.sql` | #27: la importadora y la clínica de ejemplo existen; ≥ 25 repuestos en USD y Bs de ≥ 5 categorías, con uno sin stock; TC inicial explícito y todo repuesto cotizable; búsqueda de texto; ≥ 15 servicios con duración y profesionales con horario; sin marcas, sin clientes y con números sintéticos | 13 |
 | `18_agent_tools.test.sql` | #24: la ficha de un ítem da el mismo precio, stock y estado que la búsqueda; descuenta reservas; con el TC vencido no hay precio en USD; solo atributos públicos; nada de otro negocio ni de ítems dados de baja; el paso a una persona guarda motivo y resumen, con motivo de una lista cerrada y resumen acotado; solo el backend | 16 |
-| **Total** | | **297** |
+| `19_search_synonyms.test.sql` | #23: sinónimos por rubro de solo lectura y normalizados; expansión en singular o plural; un rubro no usa los de otro; sin operadores inyectados; búsquedas con los seeds; sin trabajos `EMBED_ITEM` (ADR-0020) | 16 |
+| **Total** | | **313** |
 
 `_fixtures.psql` crea dos tenants sintéticos y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
 
@@ -151,14 +156,79 @@ Mutaciones comprobadas:
 * **Contra la BD** (`test_agent_tools_db.py`): precio calculado por la BD, ficha igual a la búsqueda, ítems de otro negocio inexistentes, la cotización reserva stock para el cliente del contexto, el paso a una persona deja la conversación en `HUMAN`.
 * **Mutaciones comprobadas** (9 de 9 detectadas): sin `extra="forbid"`; actor `SYSTEM` en vez de `BOT`; repetir el valor inválido; devolver el mensaje de un error inesperado; montos como número; otra conversación en la cotización; perder el aviso de precio; atributos internos visibles (pgTAP); stock sin descontar reservas (pgTAP).
 
+### Adaptador de Gemini (#83, ADR-0019)
+
+* **Formato** (`test_gemini_chat.py`): URL de generateContent con el modelo fijado; clave en `x-goog-api-key` y nunca en la URL; sistema, historial (`user`/`model`), herramientas con JSON Schema y `$ref` expandidos; resultados como objeto; un resultado sin su pedido falla.
+* **Firmas:** la firma de cada pedido de herramienta vuelve tal cual en la ronda siguiente; los ids que inventa el adaptador no se mandan.
+* **Respuesta:** sin los pensamientos; STOP con herramientas = TOOL_USE; motivos de corte; prompt bloqueado = rechazo; tokens cacheados y de razonamiento.
+* **Errores:** 429 (con `retry-after` o `RetryInfo`), 5xx, red y timeout transitorios; 4xx permanentes; la clave y el contenido nunca en un error.
+* **Configuración** (`test_config.py`): `gemini` solo en `local` y `test`; un proveedor desconocido se rechaza. El worker elige el adaptador (`test_worker.py`).
+* **Mutaciones comprobadas** (14 de 14 detectadas): no devolver la firma; perderla al leer; la clave en la URL; STOP con herramientas como END_TURN; los pensamientos en el texto; mandar los ids inventados; no expandir los `$ref`; el 429 permanente; ignorar `RetryInfo`; no cobrar el razonamiento; cobrar el cacheado como entrada; adivinar el nombre de un resultado huérfano; aceptar Gemini en producción; el worker siempre con Anthropic.
+
 ### Orquestador del agente (#81)
 
 * **Turno** (`test_agent_turn.py`, con modelo guionado y herramientas falsas): responde una vez y marca los mensajes; junta los mensajes seguidos del mismo lado y empieza por el cliente; el prompt del rubro y sus herramientas; el contexto del turno lo pone el servidor.
 * **Cuándo no responde:** nada pendiente; `HUMAN`, `CLOSED` o pausa vigente (marca los mensajes); solo BAJA/ALTA pendientes; ventana de 24 h cerrada.
-* **Límites:** más de 4 herramientas, 2 rondas, sin tiempo, respuesta vacía o de más de 4096 caracteres → plantilla. Una respuesta con un bloque de código o que copia una línea del prompt (sin importar mayúsculas) → "solo atiendo lo del negocio"; nombrar al negocio sí sale.
+* **Límites:** más de 4 herramientas, 3 rondas (buscar, cotizar y responder sí entran, #89), sin tiempo, respuesta vacía o de más de 4096 caracteres → plantilla. Una respuesta con un bloque de código o que copia una línea del prompt (sin importar mayúsculas) → "solo atiendo lo del negocio"; nombrar al negocio sí sale.
+* **Trato de usted** (`test_customer_texts.py`): ningún texto fijo que lee el cliente tutea (plantillas, errores de las herramientas, confirmaciones de BAJA/ALTA); todo prompt pide trato de usted. 3 mutaciones detectadas.
 * **Prompts por rubro** (`test_verticals.py`): todo rubro termina con las reglas de alcance y confidencialidad, con el nombre del negocio y sin marcadores sin llenar; solo herramientas que existen y siempre `handoff_to_human`. IA no disponible → plantilla y paso a una persona. Rubro sin política o trabajo mal formado → error permanente.
 * **Contra la BD** (`test_agent_turn_db.py`): webhook → turno → una respuesta en el outbox y el historial, el precio desde la herramienta y el costo en `llm_calls`; repetir el trabajo no duplica; con una persona a cargo no se llama al modelo.
 * **Mutaciones comprobadas** (9 de 9 detectadas): clave de idempotencia sin el último `wa_message_id`; responder con una persona a cargo; sin tope de herramientas; sin presupuesto de tiempo; no marcar los mensajes con una persona a cargo; no pasar a una persona si la IA cae; guardar en el historial lo que el outbox rechazó; una BAJA despierta al agente; mandar una respuesta vacía. Y 7 de 7 de la barrera de alcance: dejar pasar código; dejar pasar fragmentos del prompt; comparar con mayúsculas; bloquear líneas cortas como el nombre del negocio; un rubro sin las reglas; las reglas al principio del prompt; quitar "no escribes código".
+
+### Agenda (#35)
+
+* **Dominio y WhatsApp** (`test_agenda.py`): el `slot` va y vuelve sin perder nada y rechaza los que no ofrecimos; la etiqueta va en la hora del negocio y entra en una fila; la lista respeta los límites de Meta (cuerpo, botón, filas, ids repetidos) y sale como `interactive/list`; el webhook entrega el horario elegido con su `slot` y otras opciones solo con su título.
+* **Herramientas** (`test_agent_tools.py`): horarios con etiqueta y `slot`; servicio por código; solo desde hoy hasta 90 días; reservar usa el cliente y la conversación del turno, con montos como texto exacto; `SLOT_TAKEN` devuelve alternativas del día local; `slot` o servicio mal formados no reservan.
+* **Turno** (`test_agent_turn.py`): los horarios salen como lista interactiva en un mensaje y el historial guarda los `slot`; una respuesta de más de 1024 caracteres sale como texto; el modelo sabe qué día es hoy.
+* **Contra la BD** (`test_agenda_db.py`, seeds del consultorio): reservar un horario lo deja `HELD` para ese paciente y otro paciente recibe `SLOT_TAKEN` con alternativas sin ese horario; los horarios llegan al outbox como `INTERACTIVE`.
+* **Mutaciones comprobadas** (11 de 11): sin alternativas al ocuparse el horario; alternativas del día UTC; reservar para otro cliente; sin tope de días; los horarios como texto; la lista sin límite de cuerpo; el historial sin los `slot`; sin la fecha de hoy; etiqueta en UTC; el webhook pierde el `slot`; la clínica sin agenda.
+
+### Evals golden del agente (#28)
+
+* **Suite** (`test_agent_evals.py`): ≥ 30 casos por rubro con todas las categorías; los códigos esperados existen en los seeds; solo se esperan herramientas que el rubro tiene; un caso mal escrito falla al cargar.
+* **Puntaje:** pasa solo si cumple todo: las herramientas en orden (con otras entre medio permitidas), los argumentos (palabras de la consulta, códigos y cantidades, motivo del paso a una persona), ninguna herramienta prohibida, el resultado y la respuesta, sin importar mayúsculas ni acentos.
+* **Reporte:** Q-ACC-5 y Q-ACC-6, por categoría, y qué casos empezaron a fallar o a pasar contra la corrida anterior.
+* **Runner contra la BD** (`test_agent_evals_db.py`, modelo guionado): una cotización por código pasa con las herramientas reales; el historial se carga y solo el último mensaje queda pendiente; un turno que no cumple falla con su motivo.
+* **Con IA, a mano** (`test_agent_evals_live.py`, `SCZ_RUN_EVALS=1`): ver `evals/conversations/README.md`.
+* **Mutaciones comprobadas** (7 de 7): ignorar el orden de las herramientas; no revisar la consulta, los ítems ni las prohibidas; comparar con acentos; no contar las cifras inventadas; no detectar los casos que empezaron a fallar.
+
+### Cotizar por código (#89)
+
+* **Herramienta** (`test_agent_tools.py`): el código se resuelve en el negocio (sin importar mayúsculas ni guiones); con códigos parecidos gana el exacto; uno inexistente o ambiguo da `ITEM_NOT_FOUND` sin llegar a cotizar; se pueden mezclar código e `item_id`; cada línea lleva uno de los dos.
+* **Turno** (`test_agent_turn.py`): buscar, cotizar y responder entran en un turno; una cuarta ronda no.
+* **Contra la BD** (`test_agent_tools_db.py`): cotizar por código usa el ítem del negocio; el código de otro negocio no existe.
+* **Mutaciones comprobadas** (5 de 5): no preferir el exacto; aceptar un código ambiguo; volver a 2 rondas; aceptar `sku` e `item_id` juntos; aceptar ninguno.
+
+### Sinónimos de búsqueda (#23, ADR-0020)
+
+* **pgTAP** (`19_search_synonyms`): solo lectura para el backend y el panel; términos normalizados; plural y mayúsculas; un rubro no usa los sinónimos de otro; solo palabras vacías → sin consulta; los operadores de tsquery no se interpretan; búsquedas reales con los seeds; un ítem nuevo no encola `EMBED_ITEM`.
+* **Eval** (`test_search_eval_db.py`, `evals/search/*.yaml`): MRR@5 con y sin sinónimos sobre el catálogo de los seeds. Hoy: importadora 0,86 → 1,00; consultorio 0,71 → 0,92 (falla "quisiera una limpieza para mi hijo"). Correr con `-s` para ver el resultado. Necesita los seeds (`supabase db reset`).
+* **Mutaciones comprobadas** (4 de 4, aplicadas en la BD local): no expandir; usar sinónimos de cualquier rubro; comparar el término sin el stemmer (falla el plural); volver a encolar `EMBED_ITEM`.
+* **Ojo con la base local:** las pruebas de integración dejan trabajos en cola; antes de `supabase test db` conviene `supabase db reset` (la prueba 03 cuenta trabajos en cola).
+
+### PDF de cotización (#26)
+
+* **Documento** (`test_quote_pdf.py`): emisor y NIT, referencia, fechas en la hora del negocio, montos en formato boliviano tal como los calculó la BD, TC solo si hay ítems en USD, IVA según el régimen, seña solo si se pide, "no es una factura", 50 líneas en varias páginas, texto del catálogo escapado, nombre de archivo seguro y mismos bytes para el mismo documento.
+* **Snapshot:** `tests/snapshots/cotizacion_iva_incluido.pdf`, comparado byte a byte. Si el cambio de diseño es intencional: `SCZ_UPDATE_SNAPSHOTS=1 uv run pytest tests/unit/test_quote_pdf.py` y revisar el PDF a mano.
+* **Envío** (`test_send_quote_document.py`): genera en un thread pool; red fuera de las transacciones; sube con el token del canal y encola un `DOCUMENT` por `media_id` con clave por orden; sin cotización o conversación no hace nada; sin canal o token, reintenta; un rechazo de Meta va a DEAD; con la ventana cerrada no reintenta.
+* **Subida** (`test_cloud_api.py`): multipart a `/media` con el token; errores clasificados como los envíos; sin filtrar el token.
+* **Contra la BD** (`test_quote_document_db.py`): cliente escribe → `create_quote` → trabajo con `conversation_key` → PDF real con el total de la BD → `DOCUMENT` en el outbox; otro negocio no lee la cotización.
+* **Mutaciones comprobadas** (16 de 17 detectadas): generar en el event loop; clave sin la orden; reintentar un rechazo de Meta; reintentar con la ventana cerrada; subir sin token; montos en formato inglés; fechas en UTC; no escapar el catálogo; sin el TC; siempre "IVA incluido"; seña en cero; PDF no determinista; subir a otra URL; no validar el `phone_number_id`; `create_quote` sin pedir el PDF; trabajo sin `conversation_key` (BD). **Sobrevive** quitar `organization_id = private.backend_org_id()` de la consulta: RLS sigue impidiendo leer la cotización de otro negocio (`test_una_cotizacion_de_otro_negocio_no_se_lee`), así que ese filtro es una segunda capa.
+
+### Aviso de IA (#29)
+
+* **Turno** (`test_agent_turn.py`): la primera respuesta lleva el aviso en el mismo mensaje y se registra en la misma transacción; con el aviso ya dado no se repite; también va con una plantilla; un trabajo repetido no lo registra otra vez; sin respuesta no hay aviso; el texto aprobado por el negocio reemplaza al de por defecto; si con el aviso no entra en 4096 caracteres, va la plantilla.
+* **Texto** (`test_verticals.py`, `test_customer_texts.py`): dice que es un asistente automático con IA, cómo pedir una persona y para qué se usan los mensajes; un texto propio inválido usa el de por defecto; de usted.
+* **Contra la BD** (`test_agent_turn_db.py`): el turno lee `privacy_notice_at` y `config.ai_notice`; la primera respuesta llega con el aviso y deja la fecha; la fecha del primer aviso no se pisa.
+* **Mutaciones comprobadas** (12 de 12 detectadas): nunca dar el aviso; darlo siempre; no registrarlo; registrarlo aunque el outbox rechace la respuesta; pasarse del largo de WhatsApp; ignorar el texto del negocio; aceptar un texto propio vacío o enorme; quitar cómo pedir una persona; tutear; pisar la fecha (BD); no leer el texto del negocio (BD).
+
+### Guardrails y cuotas (#25)
+
+* **Reglas puras** (`test_guardrails.py`): importes en formato boliviano e inglés, con moneda o decimales, y lecturas ambiguas; cantidades, códigos, fechas y porcentajes no son importes; valores de las herramientas desde su JSON; cifras inventadas, conversiones propias e inyecciones ("el precio es 1 Bs") detectadas; pedir CI, NIT, tarjeta o cuenta se detecta y mencionarlos no.
+* **Turno** (`test_agent_turn.py`): una cifra sin herramienta o un pedido de dato sensible no sale; con la cuota del día agotada no se llama a la IA y se pasa a una persona; aviso al 80 % (y no al 79 %); el límite por cliente responde un aviso sin IA, una sola vez, y justo en el límite responde normal.
+* **Contra la BD** (`test_agent_turn_db.py`): el costo del día suma solo hoy (día de Bolivia) y solo el negocio; con la cuota agotada el cliente recibe la plantilla y la conversación queda en `HUMAN`. Los costos de prueba se borran al terminar, para no agotar la cuota de las demás pruebas.
+* **Alertas:** `LlmBudgetNearLimit` y `LlmBudgetExceeded` con su caso de disparo en `slo-rules.test.yaml`.
+* **Mutaciones comprobadas** (17 de 17 detectadas): sin grounding; sin juntar lo que devolvieron las herramientas; sin el control de datos sensibles; bloquear con solo mencionar un dato sensible; sin la lectura ambigua de miles; no reconocer "bolivianos"; tratar un porcentaje o una fecha como importe; cortar la cuota recién por encima del tope; avisar al 90 %; no pasar a una persona con la cuota agotada; cortar justo en el límite de mensajes; dejar pasar el turno 30; repetir el aviso de límite; el worker sin los topes; otro tope por defecto; sumar el costo de todos los días (contra la BD).
 
 ### Pruebas de integración (`backend/tests/integration`, marcador `integration`)
 

@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import pytest
 
@@ -67,3 +68,60 @@ async def test_sin_la_ia_configurada_las_conversaciones_esperan(caplog: pytest.L
 
     assert PROCESS_CONVERSATION not in handlers
     assert "LLM_API_KEY" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "adapter"),
+    [
+        ("anthropic", "claude-haiku-5-5", "AnthropicChatModel"),
+        ("gemini", "gemini-3.8-flash", "GeminiChatModel"),
+    ],
+)
+async def test_el_worker_usa_el_adaptador_del_proveedor_configurado(
+    provider: str, model: str, adapter: str
+) -> None:
+    import httpx
+
+    from app.worker import build_chat_adapter
+
+    llm: dict[str, Any] = {**_LLM, "llm_provider": provider, "llm_model": model}
+    settings = Settings(_env_file=None, environment="test", **llm)
+    async with httpx.AsyncClient() as http:
+        name, chat = build_chat_adapter(settings, http)
+
+    assert (name, type(chat).__name__) == (provider, adapter)
+
+
+async def test_el_agente_usa_los_topes_de_la_configuracion() -> None:
+    import httpx
+
+    from app.application.agent import ProcessConversation
+    from app.domain.jobs import PROCESS_CONVERSATION
+    from app.worker import build_handlers
+
+    llm: dict[str, Any] = {**_LLM, "agent_daily_budget_usd": "3.00", "agent_customer_turns_per_hour": 12}
+    settings = Settings(_env_file=None, environment="test", **llm)
+    async with httpx.AsyncClient() as http:
+        handler = build_handlers(settings, object(), http)[PROCESS_CONVERSATION]  # type: ignore[arg-type]
+
+    assert isinstance(handler, ProcessConversation)
+    assert handler.limits == settings.agent_limits()
+
+
+@pytest.mark.parametrize(("version", "registered"), [("v23.0", True), (None, False)])
+async def test_el_pdf_de_cotizacion_se_atiende_si_se_puede_hablar_con_meta(
+    version: str | None, registered: bool
+) -> None:
+    import httpx
+
+    from app.application.quote_document import SendQuoteDocument
+    from app.domain.jobs import SEND_QUOTE_PDF
+    from app.worker import build_handlers
+
+    settings = Settings(_env_file=None, environment="test", meta_graph_api_version=version)
+    async with httpx.AsyncClient() as http:
+        handlers = build_handlers(settings, object(), http)  # type: ignore[arg-type]
+
+    assert (SEND_QUOTE_PDF in handlers) is registered
+    if registered:
+        assert isinstance(handlers[SEND_QUOTE_PDF], SendQuoteDocument)

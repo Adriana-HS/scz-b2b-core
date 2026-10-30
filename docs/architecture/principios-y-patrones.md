@@ -237,7 +237,7 @@ class UnitOfWork(Protocol):          # abre la transacción y fija tenant + acto
 | Partes interesadas y sus intereses (*concerns*) | `docs/requirements/SRS.md` §2 |
 | Puntos de vista y vistas | Contexto y contenedores (C4), lógica (UML de clases), procesos (secuencia y actividad), despliegue, datos (ER), seguridad (STRIDE) — `SYSTEM_DESIGN.md` §4–8 y `docs/architecture/uml.md` |
 | Correspondencias entre vistas | Matriz de trazabilidad (`SRS.md` §6) |
-| Justificación (*rationale*) | ADR-0001 … ADR-0017 |
+| Justificación (*rationale*) | ADR-0001 … ADR-0020 |
 
 ### 4.2 Mapa arc42
 
@@ -263,3 +263,4 @@ class UnitOfWork(Protocol):          # abre la transacción y fija tenant + acto
 * **UML 2.5.1** — diagramas de casos de uso, clases, componentes, despliegue, actividad, secuencia y estados (en Mermaid, que GitHub renderiza).
 * **OWASP ASVS (nivel 2 como objetivo)** y **OWASP Top 10 para aplicaciones LLM** — checklist de verificación de seguridad por fase.
 * **MADR** para ADRs · **Conventional Commits** · **SemVer** · **Keep a Changelog**.
+* **Gobernanza verificable (ADR-0021):** el repositorio privado en GitHub Free mantiene PR, CI y revisión final de AHS, sin afirmar protección remota de `main` ni exigir otra colaboradora. Esto no cambia los límites hexagonales ni las invariantes de negocio.
