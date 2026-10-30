@@ -41,6 +41,13 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
+# Pisos de seguridad para dependencias transitivas; uv.lock fija versiones y hashes.
+[tool.uv]
+constraint-dependencies = [
+    "certifi>=2026.10.19",  # PYSEC-2026-4320 / GHSA-6q48-6c7w-9gw2
+    "filelock>=4.2.1",     # correcciones de seguridad de la versión 4.2.1
+]
+
 # ---------------------------------------------------------------------------
 # Calidad (SYSTEM_DESIGN.md §13.2, Q-MAINT-2)
 # ---------------------------------------------------------------------------

@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Seguridad (dependencias)
+- **Auditoría de dependencias (#103):** `certifi` pasa de 2026.7.22 a 2026.10.19 por PYSEC-2026-4320 (raíces emSign afectadas), y `filelock` de 4.2.0 a 4.2.1 por sus avisos de seguridad (incluye la actualización propuesta en #102). `pyproject.toml` fija los mínimos corregidos para impedir que una nueva resolución retroceda; `uv.lock` conserva versiones y hashes. No se desactiva TLS ni se ignoran avisos de `pip-audit`.
+
 ### Decisiones
 - **ADR-0018 (aceptado):** Anthropic es el único proveedor de IA del agente; no se hace comparación con otros proveedores, para no sumar costo ni cuentas. Modelo inicial: Claude Haiku 5.5, confirmado por AHS; si las evals (#28) muestran que no alcanza, se revisa. Se descartan DeepSeek (datos en China) y correr un modelo en una computadora local (sin GPU no alcanza el tiempo de respuesta).
 - **Referencias corregidas:** varios documentos y comentarios atribuían el agente al #26 (que es el PDF) y EMBED_ITEM al #25. Ahora dicen #23 (embeddings), #24 (herramientas), #25 (guardrails y cuotas) y **#81**, el issue nuevo del orquestador del agente (`PROCESS_CONVERSATION`), que faltaba en el backlog (también en `scripts/github/backlog.json`). Los comentarios de las migraciones 18 y 19 quedan como están: las migraciones aplicadas no se editan.
