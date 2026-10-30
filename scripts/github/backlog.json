@@ -704,6 +704,17 @@
         "prio:M"
       ],
       "body": "## Objetivo\n\nConsolidar en una rama basada en main las funcionalidades ya desarrolladas de los issues #83, #25, #29, #26, #23, #89, #28 y #35, conservando la arquitectura hexagonal y los controles de seguridad.\n\nReferencias: SRS RF-02/03/07/09/20/22/23/51; SYSTEM_DESIGN.md §7, §8 y §13; ADR-0019/0020 de las ramas existentes. PRs de origen: #84–88, #90–92.\n\n## Criterios de aceptación\n\n- [ ] Integración sin pérdida de funcionalidades ni cambios a migraciones ya existentes.\n- [ ] Revisión de seguridad del diff con evidencia, límites y seguimiento de los hallazgos.\n- [ ] Pruebas automatizadas de BD/backend, lint, tipos, dependencias entre capas y auditoría de paquetes aprobados.\n- [ ] Evals con IA real explícitamente pendientes por decisión de AHS; no declarar superada la calidad del modelo sin esa corrida.\n- [ ] Documentar el flujo de AHS como única colaboradora en un repositorio privado con GitHub Free, sin exigir una aprobación ajena ni afirmar que hay protección de main aplicada por GitHub.\n- [ ] Control local de documentos sin interferencia de exports o caches ignorados.\n- [ ] Informe de arquitectura y escalabilidad con capacidades medidas y pendientes.\n- [ ] Actualizar el tablero y la trazabilidad sin cerrar issues cuyos criterios sigan pendientes.\n\nNo incluye despliegue, acceso a datos reales, contratación de Pro ni cambios en el alcance de pagos del MVP.\n"
+    },
+    {
+      "milestone": "Fase 2 · Agente MVP (importadora)",
+      "title": "Evitar que stock y atributos validen importes inventados del agente",
+      "labels": [
+        "area:ia",
+        "area:security",
+        "prio:M",
+        "type:bug"
+      ],
+      "body": "## Problema\n\nSeguimiento de #25 y del informe docs/reviews/2026-10-30-consolidacion-agente.md. tool_values reúne cualquier número del JSON de una herramienta, incluidos stock, duración y atributos de catálogo. Reproducción: una herramienta devuelve unit_price_bs=480.00 y stock_available=12; «Cuesta 12 Bs» pasa la guardia aunque 12 no sea un importe de negocio.\n\nReferencias: RF-02, Q-ACC-6, SYSTEM_DESIGN.md §7.4 y ADR-0007. Es un error de respuesta, no una modificación del precio ni de un pago en la BD.\n\n## Alcance\n\nLimitar la evidencia numérica de importes a los campos y posiciones que generan las herramientas reales: precio del ítem en items/item y totales, IVA, seña y TC de cotización/agenda en la raíz. Ignorar atributos, descripciones, cantidades, identificadores y respuestas de error. Conservar Decimal exacto y los resultados del turno actual. No recalcular montos, cambiar SQL ni llamar servicios externos.\n\n## Criterios de aceptación\n\n- [ ] Pruebas rojas que reproduzcan stock/duración/atributos utilizados como importes y respuesta segura del orquestador.\n- [ ] Los importes válidos de catálogo, cotización y agenda siguen aceptados; formato boliviano y exactitud Decimal conservados.\n- [ ] Campos arbitrarios, atributos anidados y resultados de error no aportan evidencia monetaria.\n- [ ] Ruff, formato, mypy, import-linter, backend con BD, auditoría y consistencia aprobados.\n- [ ] Documentación, CHANGELOG y revisión de seguridad con evidencia y límites.\n\n#25 y #28 permanecen abiertos: esto no prueba calidad con IA real, asociación semántica completa entre importe y frase, ni una reserva atómica del costo concurrente. Tampoco se actualiza el staging remoto ni se configura Meta.\n"
     }
   ]
 }

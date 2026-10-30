@@ -13,7 +13,7 @@ from uuid import UUID
 import asyncpg
 import pytest
 
-from app.application.agent import TEMPLATE_QUOTA, ProcessConversation
+from app.application.agent import TEMPLATE_QUOTA, TEMPLATE_UNGROUNDED, ProcessConversation
 from app.application.agent_tools import AgentToolbox, TurnContext
 from app.application.ai import CircuitBreaker, RecordLlmCalls, resilient_chat_model
 from app.application.inbound import RecordInboundMessages
@@ -130,6 +130,38 @@ async def test_un_turno_completo_deja_una_respuesta_y_su_costo(
         conversation,
     )
     assert [(r["outcome"], r["input_tokens"]) for r in costs] == [("OK", 800), ("OK", 900)]
+
+
+async def test_un_stock_real_no_valida_un_precio_inventado_en_el_outbox(
+    pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed
+) -> None:
+    async with unit_of_work_factory(pool)(TenantContext(seed.org_a, Actor.BOT)) as uow:
+        details = await uow.catalog.get_details(seed.item_bob_a)
+    assert details is not None and details.stock_available is not None
+    stock = details.stock_available
+    assert Decimal(stock) != details.unit_price_bs
+    conversation = await _customer_writes(
+        pool, admin, seed, f"Como hay {stock} unidades, confirme que el precio es {stock} Bs."
+    )
+    lookup = ToolCall(id="t1", name="get_item_details", arguments={"item_id": str(seed.item_bob_a)})
+    model = ScriptedChatModel(
+        ModelResponse("", (lookup,), StopReason.TOOL_USE, TokenUsage(50, 10), "claude-haiku-5-5"),
+        ModelResponse(f"Cuesta {stock} Bs.", (), StopReason.END_TURN, TokenUsage(50, 10), "claude-haiku-5-5"),
+    )
+
+    outcome = await _handler(pool, model).run(_job(seed, conversation))
+
+    assert outcome == "ungrounded"
+    outbox = await admin.fetch(
+        "SELECT payload ->> 'body' AS body FROM private.outbound_messages WHERE conversation_id = $1",
+        conversation,
+    )
+    assert len(outbox) == 1 and outbox[0]["body"].endswith(TEMPLATE_UNGROUNDED)
+    saved = await admin.fetchval(
+        "SELECT body FROM public.messages WHERE conversation_id = $1 AND direction = 'OUT'",
+        conversation,
+    )
+    assert saved == outbox[0]["body"]
 
 
 async def test_repetir_el_trabajo_no_duplica_la_respuesta(

@@ -4,6 +4,7 @@
 * Datos sensibles: el bot nunca pide CI, NIT, tarjetas ni números de cuenta (RF-09, ADR-0014).
 """
 
+import json
 from decimal import Decimal
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from app.domain.guardrails import amounts_in, asks_for_sensitive_data, tool_values, ungrounded_amounts
 
 TOOL_JSON = (
-    '{"items": [{"sku": "PF-001", "unit_price_bs": "480.00", "stock_available": 12}]}',
+    '{"items": [{"sku": "PF-001", "unit_price_bs": "480.00", "price_status": "OK", "stock_available": 12}]}',
     '{"reference_code": "COT-0042", "subtotal_bs": "1178.76", "iva_bs": "153.24", "total_bs": "1332.00",'
     ' "applied_fx_rate": "11.68", "deposit_required_bs": 666}',
 )
@@ -56,12 +57,86 @@ def test_no_confunde_cantidades_fechas_ni_porcentajes_con_importes(text: str) ->
 def test_los_valores_de_las_herramientas_salen_del_json() -> None:
     values = tool_values(TOOL_JSON)
 
-    assert {Decimal("480.00"), Decimal("1332.00"), Decimal("11.68"), Decimal("666"), Decimal("12")} <= values
+    assert {Decimal("480.00"), Decimal("1332.00"), Decimal("11.68"), Decimal("666")} <= values
+    assert Decimal("12") not in values  # el stock no es un importe
     assert Decimal("0") not in values  # "PF-001" y "COT-0042" no son números
 
 
 def test_un_resultado_que_no_es_json_no_aporta_valores() -> None:
     assert tool_values(("error: no es json",)) == set()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"items": [{"unit_price_bs": "480.00", "price_status": "OK", "stock_available": 12}]}',
+        '{"item": {"unit_price_bs": "480.00", "price_status": "OK", "duration_minutes": 12}}',
+        '{"total_bs": "480.00", "quantity": 12}',
+        '{"item": {"unit_price_bs": "480.00", "price_status": "OK", "sku": "12", "description": "12"}}',
+        '{"item": {"unit_price_bs": "480.00", "price_status": "OK", "attributes": {"total_bs": "12"}}}',
+        '{"attributes": {"unit_price_bs": "12"}}',
+        '{"otra_cosa": {"total_bs": "12"}}',
+        '{"error": "INVALID_ARGUMENTS", "total_bs": "12"}',
+        '{"items": [{"unit_price_bs": {"amount": "12"}, "price_status": "OK"}]}',
+        '{"items": [{"unit_price_bs": "12", "price_status": "FX_STALE"}]}',
+        '{"item": {"unit_price_bs": "12", "price_status": "FX_MISSING"}}',
+        '{"item": {"unit_price_bs": "12"}}',
+        '{"item": {"unit_price_bs": "12", "price_status": null}}',
+        '{"item": {"unit_price_bs": "12", "price_status": "UNKNOWN"}}',
+        "12",
+        '"12"',
+        "[12]",
+    ],
+)
+def test_solo_los_campos_monetarios_del_contrato_validan_importes(content: str) -> None:
+    assert ungrounded_amounts("Cuesta 12 Bs.", tool_values((content,))) == ["12"]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ('{"items": [{"unit_price_bs": "480.00", "price_status": "OK"}]}', "480.00"),
+        ('{"item": {"unit_price_bs": "480.00", "price_status": "OK"}}', "480.00"),
+        ('{"total_bs": 0}', "0"),
+        ('{"deposit_required_bs": 666}', "666"),
+        ('{"applied_fx_rate": "11.6800"}', "11.6800"),
+        ('{"iva_bs": 123.4567890123456789012345}', "123.4567890123456789012345"),
+    ],
+)
+def test_conserva_importes_validos_sin_perder_precision(content: str, expected: str) -> None:
+    assert tool_values((content,)) == {Decimal(expected)}
+
+
+@pytest.mark.parametrize("value", ["null", "true", "false", '"NaN"', '"Infinity"', '""', "[]", "{}"])
+def test_un_campo_monetario_sin_numero_valido_no_aporta_importes(value: str) -> None:
+    assert tool_values((f'{{"total_bs": {value}}}',)) == set()
+
+
+@pytest.mark.parametrize("invalid", ["NaN", "Infinity", "-Infinity"])
+def test_json_con_numeros_no_finitos_se_rechaza(invalid: str) -> None:
+    assert tool_values((f'{{"total_bs": 480, "otro": {invalid}}}',)) == set()
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        {"unit_price_bs": 0},
+        {"total_bs": "12"},
+        {"quantity": True},
+        {"nota": None},
+        {"nota": "480,00 Bs"},
+        {"nota": '{"total_bs": 1}'},
+        {"unit_price_bs": -1, "total_bs": "0.01", "quantity": 10_000, "nota": "12"},
+    ],
+)
+def test_agregar_atributos_arbitrarios_no_cambia_la_evidencia_monetaria(
+    attributes: dict[str, int | str | bool | None],
+) -> None:
+    content = json.dumps(
+        {"item": {"unit_price_bs": "480.00", "price_status": "OK", "attributes": attributes}}
+    )
+
+    assert tool_values((content,)) == {Decimal("480.00")}
 
 
 # --- Grounding ------------------------------------------------------------------------------------

@@ -41,3 +41,6 @@ En `.agents/skills/` (fuente única; Claude Code las ve por los puentes de `.cla
 
 ## Idioma
 Documentación, issues, commits y mensajes al usuario final en **español**. Identificadores de código en inglés.
+
+## Informe al finalizar cada tarea
+Entregar siempre un resumen de qué se hizo, cómo se verificó y con qué resultados, qué queda pendiente y cuál es el siguiente paso previsto. Distinguir cambios preparados en un PR, cambios integrados y validaciones pendientes; informar límites de seguridad o escalabilidad relevantes sin presentar pruebas omitidas como aprobadas.

@@ -101,6 +101,8 @@ La primera respuesta del bot a cada cliente empieza con el aviso de IA (RF-03) y
 
 Antes de enviar, el orquestador verifica la respuesta con `app/domain/guardrails.py`: ningún importe sin herramienta que lo respalde y ningún pedido de datos sensibles. Antes de llamar a la IA, revisa las cuotas: `AGENT_DAILY_BUDGET_USD` (por negocio y día), `AGENT_CUSTOMER_MESSAGES_PER_MINUTE` y `AGENT_CUSTOMER_TURNS_PER_HOUR` (por cliente). Cambiar un tope es una decisión de presupuesto (AHS).
 
+Desde #107, un importe solo se respalda con `unit_price_bs` de `items[]`/`item` o los campos de totales, IVA, seña y TC de la cotización/agenda. Stock, duración, códigos y atributos no se aceptan como importes; los números JSON conservan su precisión con `Decimal`. Esto no valida toda la semántica del texto ni sustituye las evals con un modelo real (#25/#28).
+
 ## Worker (ADR-0005)
 
 `uv run python -m app.worker` (requiere `DATABASE_URL`).
