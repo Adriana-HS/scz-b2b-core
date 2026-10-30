@@ -8,24 +8,30 @@ depende de ChatModel, no de un proveedor. Sus errores son AiError con código es
 """
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import TracebackType
 from typing import Any, Protocol, Self
 from uuid import UUID
 
 from app.domain.agent import TurnState
 from app.domain.ai import ChatMessage, LlmCall, ModelResponse, ReceiptExtraction, ToolSpec
+from app.domain.booking import Appointment, Slot
 from app.domain.catalog import CatalogMatch, CatalogSearch, ItemDetails
 from app.domain.consent import ConsentKind, ConsentSource
 from app.domain.jobs import Job, QueueStats
 from app.domain.messaging import InboundMessage, WhatsAppChannel
 from app.domain.orders import Quote, QuoteRequest
 from app.domain.outbound import OutboundKind, OutboundRequest, PendingSend, StatusUpdate
+from app.domain.quote_document import QuoteDelivery, QuoteDocument
 from app.domain.tenancy import TenantContext
 
 
 class CatalogRepository(Protocol):
     async def search(self, criteria: CatalogSearch) -> list[CatalogMatch]: ...
+
+    async def find_by_skus(self, skus: Sequence[str]) -> list[tuple[str, UUID]]:
+        """(sku, item_id) de los ítems activos del tenant cuyo código normalizado coincide (#89)."""
+        ...
 
     async def get_details(self, item_id: UUID) -> ItemDetails | None:
         """Ficha de un ítem activo del tenant, o None si no existe para este negocio."""
@@ -43,22 +49,56 @@ class ConversationRepository(Protocol):
 
     async def mark_processed(self, conversation_id: UUID, message_ids: Sequence[int]) -> None: ...
 
+    async def record_privacy_notice(self, customer_id: UUID) -> None:
+        """customers.privacy_notice_at = ahora, solo la primera vez (#29, RF-03)."""
+        ...
+
     async def add_bot_reply(self, conversation_id: UUID, text: str) -> None:
         """Guarda la respuesta del bot en el historial (la envía el outbox)."""
         ...
 
 
 class VerticalPolicy(Protocol):
-    """Lo que cambia por rubro (§7.3): el prompt de sistema y las herramientas habilitadas."""
+    """Lo que cambia por rubro (§7.3): el prompt de sistema, las herramientas habilitadas y el
+    aviso de IA del primer contacto (#29)."""
 
     @property
     def enabled_tools(self) -> tuple[str, ...]: ...
 
     def system_prompt(self, business_name: str) -> str: ...
 
+    def ai_notice(self, business_name: str, approved: str | None) -> str: ...
+
 
 class OrderRepository(Protocol):
     async def create_quote(self, request: QuoteRequest) -> Quote: ...
+
+    async def request_quote_document(self, order_id: UUID, conversation_id: UUID) -> None:
+        """Encola SEND_QUOTE_PDF en la misma transacción que la cotización (#26)."""
+        ...
+
+    async def business_timezone(self) -> str:
+        """organizations.timezone del tenant: los horarios se muestran en su hora (#35)."""
+        ...
+
+    async def available_slots(self, service_item_id: UUID, day: date) -> list[Slot]:
+        """Horarios libres del servicio ese día. ITEM_NOT_FOUND si no es un servicio activo del tenant."""
+        ...
+
+    async def hold_appointment(
+        self,
+        customer_id: UUID,
+        conversation_id: UUID,
+        service_item_id: UUID,
+        resource_id: UUID,
+        start: datetime,
+    ) -> Appointment:
+        """Retiene el horario (HELD). SLOT_TAKEN, SLOT_IN_PAST u OUTSIDE_BUSINESS_HOURS si no se puede."""
+        ...
+
+    async def quote_delivery(self, order_id: UUID) -> QuoteDelivery | None:
+        """La cotización con sus líneas y el canal por el que sale, o None si no es del tenant."""
+        ...
 
     async def count_for_customer(self, customer_id: UUID) -> int: ...
 
@@ -149,6 +189,20 @@ class LlmCallRecorder(Protocol):
     """Deja el registro de una llamada a la IA (lo usa el decorador de costo)."""
 
     async def record(self, call: LlmCall) -> None: ...
+
+
+class QuoteRenderer(Protocol):
+    """Genera el PDF de una cotización. Sincrónico: el caso de uso lo corre en un thread pool."""
+
+    def render(self, document: QuoteDocument) -> bytes: ...
+
+
+class MediaUploader(Protocol):
+    """Sube un archivo a Meta y devuelve su media_id. Lanza TransientSendError o PermanentSendError."""
+
+    async def upload_media(
+        self, phone_number_id: str, token: str, content: bytes, mime_type: str, filename: str
+    ) -> str: ...
 
 
 class MessageSender(Protocol):

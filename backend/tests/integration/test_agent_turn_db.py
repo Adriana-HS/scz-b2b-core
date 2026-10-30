@@ -5,23 +5,25 @@ y las herramientas reales -> una respuesta en el outbox, el historial y el costo
 """
 
 import secrets
-from collections.abc import Sequence
-from datetime import UTC, datetime
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
 import asyncpg
 import pytest
 
-from app.application.agent import ProcessConversation
+from app.application.agent import TEMPLATE_QUOTA, ProcessConversation
 from app.application.agent_tools import AgentToolbox, TurnContext
 from app.application.ai import CircuitBreaker, RecordLlmCalls, resilient_chat_model
 from app.application.inbound import RecordInboundMessages
 from app.domain.ai import AiPurpose, ModelPricing, ModelResponse, StopReason, TokenUsage, ToolCall
 from app.domain.jobs import PROCESS_CONVERSATION, Job
 from app.domain.messaging import InboundBatch, InboundMessage
+from app.domain.tenancy import Actor, TenantContext
 from app.infrastructure.postgres.channels import PostgresChannelResolver
 from app.infrastructure.postgres.unit_of_work import unit_of_work_factory
+from app.verticals.common import ai_notice
 
 from ..doubles.ai import ScriptedChatModel
 from .conftest import Seed
@@ -36,6 +38,9 @@ class Policy:
 
     def system_prompt(self, business_name: str) -> str:
         return f"Eres el asistente de {business_name}."
+
+    def ai_notice(self, business_name: str, approved: str | None) -> str:
+        return ai_notice(business_name, approved)
 
 
 async def _customer_writes(pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed, text: str) -> UUID:
@@ -102,7 +107,15 @@ async def test_un_turno_completo_deja_una_respuesta_y_su_costo(
         "SELECT kind, payload ->> 'body' AS body FROM private.outbound_messages WHERE conversation_id = $1",
         conversation,
     )
-    assert [(r["kind"], r["body"]) for r in outbox] == [("TEXT", "Sí, a 480,00 Bs.")]
+    business = await admin.fetchval("SELECT name FROM public.organizations WHERE id = $1", seed.org_a)
+    reply = f"{ai_notice(business, None)}\n\nSí, a 480,00 Bs."  # primer contacto: con el aviso de IA (#29)
+    assert [(r["kind"], r["body"]) for r in outbox] == [("TEXT", reply)]
+    noticed = await admin.fetchval(
+        "SELECT c.privacy_notice_at FROM public.customers c"
+        " JOIN public.conversations v ON v.customer_id = c.id WHERE v.id = $1",
+        conversation,
+    )
+    assert noticed is not None
     history = await admin.fetch(
         "SELECT direction, sender, body, processed_at FROM public.messages WHERE conversation_id = $1"
         " ORDER BY created_at, id",
@@ -151,4 +164,112 @@ async def test_con_una_persona_a_cargo_no_responde(
             "SELECT count(*) FROM private.outbound_messages WHERE conversation_id = $1", conversation
         )
         == 0
+    )
+
+
+# --- Cuotas (#25): el costo del día y la actividad del cliente salen de la BD --------------------
+@pytest.fixture
+async def llm_call(admin: asyncpg.Connection) -> AsyncIterator[Callable[..., Awaitable[None]]]:
+    """Inserta costos de IA y los borra al final: si quedaran, agotarían la cuota de las otras pruebas."""
+    ids: list[int] = []
+
+    async def insert(org: UUID, cost: str, ago: timedelta = timedelta(0)) -> None:
+        ids.append(await admin.fetchval(
+            "INSERT INTO private.llm_calls (organization_id, purpose, provider, model, cost_usd, created_at)"
+            " VALUES ($1, 'CHAT', 'anthropic', 'claude-haiku-5-5', $2, now() - $3::interval)"
+            " RETURNING id",
+            org, Decimal(cost), ago,
+        ))  # fmt: skip
+
+    yield insert
+    await admin.execute("DELETE FROM private.llm_calls WHERE id = ANY($1::bigint[])", ids)
+
+
+async def test_el_costo_del_dia_es_solo_de_hoy_y_del_negocio(
+    pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed, llm_call: Callable[..., Awaitable[None]]
+) -> None:
+    conversation = await _customer_writes(pool, admin, seed, "hola")
+    baseline = await admin.fetchval(
+        "SELECT coalesce(sum(cost_usd), 0) FROM private.llm_calls WHERE organization_id = $1"
+        " AND created_at >= (date_trunc('day', now() AT TIME ZONE 'America/La_Paz')"
+        " AT TIME ZONE 'America/La_Paz')",
+        seed.org_a,
+    )
+    await llm_call(seed.org_a, "0.120000")
+    await llm_call(seed.org_a, "5.000000", ago=timedelta(days=2))  # otro día
+    await llm_call(seed.org_b, "9.000000")  # otro negocio
+
+    async with unit_of_work_factory(pool)(TenantContext(seed.org_a, Actor.BOT)) as uow:
+        state = await uow.conversations.load_turn(conversation, 12)
+
+    assert state is not None
+    assert state.usage.ai_cost_today_usd == baseline + Decimal("0.12")
+    assert state.usage.customer_messages_last_minute == 1
+    assert state.usage.bot_replies_last_hour == 0
+
+
+async def test_con_la_cuota_agotada_responde_la_plantilla_y_pasa_a_una_persona(
+    pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed, llm_call: Callable[..., Awaitable[None]]
+) -> None:
+    conversation = await _customer_writes(pool, admin, seed, "hola")
+    await llm_call(seed.org_a, "1000.000000")  # muy por encima de cualquier tope
+    model = ScriptedChatModel(ModelResponse("no", (), StopReason.END_TURN, TokenUsage(1, 1), "m"))
+
+    await _handler(pool, model)(_job(seed, conversation))
+
+    assert model.calls == []
+    body = await admin.fetchval(
+        "SELECT payload ->> 'body' FROM private.outbound_messages WHERE conversation_id = $1", conversation
+    )
+    assert body.endswith(TEMPLATE_QUOTA)  # cliente nuevo: con el aviso de IA delante (#29)
+    mode = await admin.fetchval("SELECT mode::text FROM public.conversations WHERE id = $1", conversation)
+    assert mode == "HUMAN"
+
+
+# --- Aviso de IA (#29) ----------------------------------------------------------------------------
+async def test_el_turno_lee_el_aviso_y_el_texto_aprobado_por_el_negocio(
+    pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed
+) -> None:
+    conversation = await _customer_writes(pool, admin, seed, "hola")
+    own = "Le atiende el asistente automático de la importadora. Para hablar con una persona, pídalo."
+    before = await admin.fetchval("SELECT config FROM public.organizations WHERE id = $1", seed.org_a)
+    await admin.execute(
+        "UPDATE public.organizations SET config = config || jsonb_build_object('ai_notice', $2::text)"
+        " WHERE id = $1",
+        seed.org_a,
+        own,
+    )
+    try:
+        async with unit_of_work_factory(pool)(TenantContext(seed.org_a, Actor.BOT)) as uow:
+            state = await uow.conversations.load_turn(conversation, 12)
+            assert state is not None
+            assert (state.privacy_notice_at, state.ai_notice) == (None, own)
+            await uow.conversations.record_privacy_notice(state.customer_id)
+        async with unit_of_work_factory(pool)(TenantContext(seed.org_a, Actor.BOT)) as uow:
+            after = await uow.conversations.load_turn(conversation, 12)
+    finally:
+        await admin.execute(
+            "UPDATE public.organizations SET config = $2::jsonb WHERE id = $1", seed.org_a, before
+        )
+
+    assert after is not None and after.privacy_notice_at is not None
+
+
+async def test_la_fecha_del_primer_aviso_no_se_pisa(
+    pool: asyncpg.Pool, admin: asyncpg.Connection, seed: Seed
+) -> None:
+    """La evidencia es la PRIMERA vez que se informó (RF-03): registrar otra vez no la cambia."""
+    conversation = await _customer_writes(pool, admin, seed, "hola")
+    customer = await admin.fetchval(
+        "SELECT customer_id FROM public.conversations WHERE id = $1", conversation
+    )
+    first = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+    await admin.execute("UPDATE public.customers SET privacy_notice_at = $2 WHERE id = $1", customer, first)
+
+    async with unit_of_work_factory(pool)(TenantContext(seed.org_a, Actor.BOT)) as uow:
+        await uow.conversations.record_privacy_notice(customer)
+
+    assert (
+        await admin.fetchval("SELECT privacy_notice_at FROM public.customers WHERE id = $1", customer)
+        == first
     )

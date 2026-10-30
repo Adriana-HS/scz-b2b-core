@@ -4,8 +4,10 @@
 
 1. Crea una rama desde `main`: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
 2. Commits con [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat(pagos): …`).
-3. Abre un PR con la plantilla. CI debe estar en verde y se requiere 1 revisión.
+3. Abre un PR con la plantilla. Verifica la CI del commit actual y registra la revisión final de AHS. Al ser la única colaboradora, no se exige una aprobación ajena (ADR-0021).
 4. *Squash merge* a `main`.
+
+El repositorio es privado y utiliza GitHub Free: `main` no tiene protección remota habilitada. PR, checks y revisión de AHS son la política obligatoria del proyecto; los hooks locales ayudan, pero no la imponen en GitHub. No habilitar auto-merge ni saltarse checks. Ver [ADR-0021](docs/adr/0021-gobernanza-colaboradora-unica-github-free.md).
 
 ## Convenciones
 

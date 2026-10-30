@@ -58,11 +58,13 @@ def check_backlog() -> None:
 
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 SKIP_DIRS = {".git", "node_modules", ".venv", "evidence"}
+LOCAL_ONLY_ROOT_DIRS = {"exports", "tmp"}  # archivos locales ignorados por .gitignore
 
 
 def check_markdown_links() -> None:
     files = [p for p in ROOT.rglob("*.md")
              if not SKIP_DIRS & set(p.relative_to(ROOT).parts)
+             and p.relative_to(ROOT).parts[0] not in LOCAL_ONLY_ROOT_DIRS
              and p.relative_to(ROOT).parts[:2] != (".claude", "worktrees")]  # worktrees de otras sesiones
     checked = 0
     for md in files:

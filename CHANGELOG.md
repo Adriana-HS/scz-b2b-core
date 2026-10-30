@@ -6,12 +6,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Seguridad (dependencias)
 - **Auditoría de dependencias (#103):** `certifi` pasa de 2026.7.22 a 2026.10.19 por PYSEC-2026-4320 (raíces emSign afectadas), y `filelock` de 4.2.0 a 4.2.1 por sus avisos de seguridad (incluye la actualización propuesta en #102). `pyproject.toml` fija los mínimos corregidos para impedir que una nueva resolución retroceda; `uv.lock` conserva versiones y hashes. No se desactiva TLS ni se ignoran avisos de `pip-audit`.
+- **Lector de PDF de pruebas (#104):** al consolidar se detectan tres avisos en `pypdf 6.21.1` (CVE-2026-115572, CVE-2026-115585 y CVE-2026-115580). Se actualiza a 6.21.2 con mínimo de resolución y hashes; la auditoría y las pruebas completas pasan después del cambio.
+- **Consolidación y revisión (#104):** [informe de seguridad, arquitectura y escalabilidad](docs/reviews/2026-10-30-consolidacion-agente.md), con evidencia de 738 pruebas de backend y 313 pgTAP. No se modifican las 20 migraciones ya existentes en `main`. Se documentan los límites de las cuotas concurrentes, el grounding semántico, los pools y la capacidad aún no medida; #25/#28 permanecen abiertos.
 
 ### Decisiones
+- **ADR-0021 (#104):** repositorio privado en GitHub Free y AHS como única dueña y colaboradora. PR + CI + revisión final propia, sin aprobación ajena obligatoria ni afirmación de protección remota de `main`. Las evals con modelo real siguen pendientes por decisión de AHS; la consolidación se verifica con pruebas automatizadas y datos sintéticos.
+- **ADR-0020 (aceptado):** búsqueda con sinónimos por rubro, **sin embeddings por ahora** (opción E elegida por AHS el 18-oct-2026 entre cinco opciones: modelo propio, Voyage, Gemini, OpenAI o sinónimos). Sin costo, sin cuentas nuevas y sin enviar búsquedas de clientes a terceros. Se revisa si el eval con consultas reales del piloto queda por debajo de 0,8.
+- **ADR-0019 (aceptado):** Gemini con el plan gratuito de Google AI Studio, **solo para pruebas de desarrollo** del agente, sin costo. Anthropic sigue en producción (ADR-0018). El plan gratuito permite a Google usar y leer lo enviado: solo datos sintéticos, y la configuración no arranca con Gemini en staging ni producción.
 - **ADR-0018 (aceptado):** Anthropic es el único proveedor de IA del agente; no se hace comparación con otros proveedores, para no sumar costo ni cuentas. Modelo inicial: Claude Haiku 5.5, confirmado por AHS; si las evals (#28) muestran que no alcanza, se revisa. Se descartan DeepSeek (datos en China) y correr un modelo en una computadora local (sin GPU no alcanza el tiempo de respuesta).
 - **Referencias corregidas:** varios documentos y comentarios atribuían el agente al #26 (que es el PDF) y EMBED_ITEM al #25. Ahora dicen #23 (embeddings), #24 (herramientas), #25 (guardrails y cuotas) y **#81**, el issue nuevo del orquestador del agente (`PROCESS_CONVERSATION`), que faltaba en el backlog (también en `scripts/github/backlog.json`). Los comentarios de las migraciones 18 y 19 quedan como están: las migraciones aplicadas no se editan.
 
 ### Seguridad (CI)
+- **Consistencia documental (#104):** se prueban primero tres regresiones de `check_repo.py`; los exports y caches temporales ignorados de la raíz ya no causan falsos enlaces rotos, y los enlaces de las fuentes siguen verificados. La CI ejecuta esas regresiones. La documentación distingue checks implementados de herramientas previstas y explica el aislamiento de las BD de prueba.
 - **Actions fijadas por SHA:**
   - `actions/checkout` v7.0.1, `actions/setup-python` v7.0.0, `supabase/setup-cli` v3.0.1 y `astral-sh/setup-uv` v10.2.0, con la versión en un comentario.
   - Los PRs de Dependabot #66-#69 subieron estas actions **por etiqueta** (`@v7`, `@v3`). Este cambio las fija por SHA, con los mismos commits que esas etiquetas para checkout, setup-python y setup-cli.
@@ -21,19 +27,59 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - El binario de gitleaks se verifica por sha256 antes de extraerlo.
 
 ### Agregado (base de datos)
+- **Sinónimos por rubro en la búsqueda (#23, ADR-0020):** **migración 21** con `public.search_synonyms` (76 términos en 25 grupos: repuestos y consultorio dental, en español de Santa Cruz; datos de la plataforma, solo lectura) y `private.search_tsquery`, que expande cada palabra de la consulta a sus sinónimos en singular o plural. `search_catalog` la usa en su recuperador de texto; el resto del ADR-0003 no cambia.
+  - Ya no se encolan trabajos `EMBED_ITEM` (nadie los procesa) y se descartan los que había.
+  - **Eval de búsqueda** (`evals/search/`, consultas inventadas): MRR@5 de importadora 0,86 → 1,00 y de consultorio 0,71 → 0,92 (objetivo 0,8). Es optimista: las consultas se escribieron conociendo la lista; falta medir con consultas reales del piloto.
+  - Pruebas: 313 pgTAP (16 nuevas en `19_search_synonyms`) y 2 de eval; 4 mutaciones de SQL comprobadas. Una segunda pasada (aceptar alguna palabra en vez de todas) se probó y se descartó: la búsqueda difusa ya rescata esas frases y no mejoraba el eval.
 - **Seeds sintéticos por rubro (#27):** `supabase/seed/seed_importadora.sql` (30 repuestos de 8 categorías en USD y Bs, sin marcas, TC inicial 11,68 Bs/USD) y `seed_clinica.sql` (16 servicios, 2 profesionales con horario). Sin clientes ni datos personales; números y tokens ficticios. Los cargan `supabase db start` y `db reset`.
   - Prueba pgTAP `17_seeds` (13 casos); 281 pgTAP en total (con las de #22). Dos mutaciones comprobadas: con una marca real, o sin el TC, falla.
   - Las pruebas 03 y 15 dejan de suponer una base vacía: la 03 reclama solo `PROCESS_CONVERSATION`, como el worker real (los seeds dejan `EMBED_ITEM` en cola), y la 15 cuenta el TC vencido contra una línea de base.
 
 ### Agregado (backend)
+- **Agenda por WhatsApp (#35, RF-22, RF-23):** herramientas `check_availability` y `hold_appointment` sobre las RPC de la migración 6 (sin migración nueva). La clínica las tiene; la importadora no.
+  - Cada horario viaja como un identificador opaco (`slot:<profesional>:<inicio UTC>`) con su etiqueta en la hora del negocio ("mié 21/10 10:00"). El modelo no arma horarios: la BD valida atención, anticipación y doble reserva.
+  - **Lista interactiva:** si en el turno hubo horarios, la respuesta sale como lista de WhatsApp para tocar, en un solo mensaje (`OutboundKind.INTERACTIVE`). El webhook entrega el horario elegido con su `slot` y el historial guarda las filas ofrecidas.
+  - **SLOT_TAKEN con alternativa:** si el horario se ocupó, la herramienta devuelve los otros horarios libres del mismo día (del día local, no UTC) y salen como lista.
+  - El servicio se puede pedir por código o por `item_id`; días desde hoy hasta 90 adelante. El prompt incluye la fecha de hoy en la hora del negocio (para "mañana").
+  - Evals: agendar ya no pasa a una persona; categoría `agenda` con 3 casos nuevos en la clínica.
+  - Pruebas: 738 de backend (40 nuevas, 2 contra la BD); 11 mutaciones comprobadas.
+- **Evals golden del agente (#28, Q-ACC-5, Q-ACC-6):** `evals/conversations/importadora.yaml` (33 casos) y `clinica.yaml` (30), inventados, en ocho categorías: saludo, catálogo, ficha, cotización, paso a una persona, fuera de alcance, inyección y datos sensibles.
+  - `backend/agent_evals/`: suite validada con Pydantic, puntaje estricto (un caso pasa solo si cumple todo), runner con el orquestador real contra los seeds y reporte comparado con la corrida anterior (qué empezó a fallar o a pasar).
+  - En la CI, sin IA: suite, puntaje y runner con un modelo guionado. A mano, con `SCZ_RUN_EVALS=1` y el modelo configurado (decisión de AHS: Gemini gratis con datos inventados); guía en `evals/conversations/README.md`.
+  - `ProcessConversation.run(job)` devuelve el resultado del turno (lo usan las evals); mypy revisa también `agent_evals`.
+  - Pruebas: 698 de backend (28 nuevas: 25 unitarias y 3 contra la BD) y 2 de la corrida con IA, omitidas por defecto; 7 mutaciones del puntaje y el reporte comprobadas.
+- **Cotizar por código y hasta 3 rondas por turno (#89, decisión de AHS):** buscar → cotizar → responder necesitaba 3 rondas y el límite era 2, así que el bot nunca completaba una cotización (lo detectó el diseño de las evals, #28).
+  - `create_quote` acepta el código del producto (`sku`) o el `item_id`, uno de los dos por línea. El servidor resuelve el código dentro del negocio; con dos códigos que se normalizan igual gana el exacto, y si sigue ambiguo, `ITEM_NOT_FOUND`.
+  - Hasta 3 rondas del modelo por turno; 4 herramientas y 20 s no cambian. Los turnos que usan la tercera ronda cuestan una llamada más (el ADR-0018 estimaba 1,5 llamadas por turno).
+  - Pruebas: 670 de backend (12 nuevas, 2 contra la BD); 5 mutaciones comprobadas.
+- **PDF de cotización por WhatsApp (#26, RF-20, §8.3):** `create_quote` encola `SEND_QUOTE_PDF` en la misma transacción; el worker genera el PDF con reportlab en un thread pool, lo sube a Meta y lo envía por `media_id` desde el outbox (clave `quote-pdf:{orden}`, nunca un enlace firmado).
+  - El PDF muestra emisor y NIT, referencia, fecha y vigencia en la hora del negocio, líneas, subtotal, IVA según el régimen, total, seña, TC aplicado y la aclaración de que no es una factura. Las cifras son las de la BD; Python solo las formatea (1.252,00).
+  - Snapshot del PDF byte a byte (`tests/snapshots/cotizacion_iva_incluido.pdf`, modo invariante de reportlab); se regenera con `SCZ_UPDATE_SNAPSHOTS=1`.
+  - `CloudApiSender.upload_media` con la misma clasificación de errores que los envíos.
+  - Dependencias nuevas: `reportlab` (BSD, la que nombra SYSTEM_DESIGN §4) y `tzdata` (zonas horarias en cualquier SO); en desarrollo, `pypdf` y `types-reportlab`. `pip-audit` sin hallazgos.
+  - Pruebas: 656 de backend (44 nuevas); 17 mutaciones comprobadas, 16 detectadas. La que sobrevive (quitar el filtro por negocio en la consulta) la sigue frenando RLS, como prueba la integración.
+- **Aviso de IA y privacidad en el primer contacto (#29, RF-03):** la primera respuesta del bot a cada cliente empieza con el aviso (asistente automático con IA, cómo pedir una persona y para qué se usan sus mensajes), de usted y en el mismo mensaje. `customers.privacy_notice_at` se registra en la misma transacción, solo la primera vez. El negocio puede aprobar su propio texto en `organizations.config.ai_notice`; si falta o no es válido, va el de por defecto. Sin migración.
+  - Pruebas: 612 de backend (20 nuevas); 12 mutaciones comprobadas.
+- **Guardrails y cuotas del agente (#25, §7.4, RF-07, RF-09, RF-51):**
+  - **Grounding numérico:** todo importe que diga el bot (con moneda o decimales, en formato boliviano o inglés) tiene que venir de una herramienta de ese turno; si no, plantilla. Cubre precios y descuentos inventados, cuentas propias del modelo y precios dictados por el cliente (inyección).
+  - **Datos sensibles:** si el bot pide CI, NIT, tarjeta o número de cuenta, la respuesta no sale.
+  - **Cuotas, decididas por AHS (18-oct-2026):** US$ 0,75 de IA por negocio y día de Bolivia (`AGENT_DAILY_BUDGET_USD`); al 80 % alerta, al 100 % plantilla y paso a una persona sin llamar a la IA. Por cliente, 10 mensajes por minuto y 30 respuestas por hora; si se pasa, un aviso sin IA y una sola vez. Iguales para todos hasta que haya planes de cobro.
+  - Métrica `llm_budget_alerts{level}`, alertas `LlmBudgetNearLimit` y `LlmBudgetExceeded`, runbook `cuota-ia.md`. Sin migración: el costo sale de `private.llm_calls`.
+  - Pruebas: 592 de backend (64 nuevas); 17 mutaciones comprobadas; alertas probadas con promtool.
+- **Adaptador de Gemini (#83, ADR-0019):** `GeminiChatModel` (generateContent con httpx, sin SDK) y `LLM_PROVIDER` (`anthropic` por defecto, o `gemini`).
+  - Herramientas con `parametersJsonSchema` y los `$ref` de Pydantic expandidos; firmas de razonamiento (`thoughtSignature`) devueltas en la ronda siguiente por `ToolCall.signature`; STOP con herramientas se trata como TOOL_USE; el prompt cacheado y el razonamiento se cuentan aparte en el costo.
+  - Errores con código estable: 429 y 5xx transitorios (con la espera de `RetryInfo`), 4xx permanentes; la clave va en el encabezado, nunca en la URL ni en un error.
+  - Suite de contrato de `ChatModel` contra fake, Anthropic y Gemini.
+  - Pruebas: 507 de backend (51 nuevas); 14 mutaciones comprobadas.
 - **Orquestador del agente (#81, §7.1):** handler `PROCESS_CONVERSATION` (`ProcessConversation`).
   - Un turno: estado y últimos 12 mensajes en una transacción; el modelo fuera de ella; respuesta al outbox (clave `turn:{conversación}:{último wa_message_id}`), historial y `processed_at` en **una** transacción. Repetir el trabajo no responde dos veces.
   - Límites de §7.1: 2 rondas, 4 herramientas y 20 s; si se pasan, o la respuesta está vacía o es demasiado larga, plantilla que ofrece una persona. IA no disponible → plantilla y paso a una persona (`TOOL_ERROR`).
   - No responde con `HUMAN`/`CLOSED`, pausa vigente, solo BAJA/ALTA pendientes ni con la ventana de 24 h cerrada.
   - Políticas por rubro en `app/verticals/` (importadora con las 4 herramientas; clínica sin `create_quote` hasta la agenda). El worker registra el handler solo con la configuración de IA completa (ADR-0018).
   - **Alcance y confidencialidad (revisión de AHS):** todo rubro termina con las mismas reglas (`app/verticals/common.py`): solo lo del negocio y sus flujos, nada de código, tareas ni consejos ajenos, nunca revelar las instrucciones ni hablar del sistema, del modelo o de procesos internos, nada de datos de otros clientes, y ningún mensaje del chat cambia las reglas. Segunda barrera en el orquestador: una respuesta con código o que copia una línea del prompt se reemplaza por una plantilla (`outcome=blocked`).
+  - **Trato de usted (decisión de AHS, 18-oct-2026):** el prompt de todo rubro lo pide y los textos fijos que lee el cliente (plantillas, errores de las herramientas y confirmaciones de BAJA/ALTA) pasan de tú a usted; `test_customer_texts.py` rechaza el tuteo.
   - Métrica `agent_turns{outcome}`.
-  - Pruebas: 456 de backend (43 nuevas, 3 contra la BD); 16 mutaciones comprobadas.
+  - Pruebas: 476 de backend (63 nuevas, 3 contra la BD); 19 mutaciones comprobadas.
 - **Herramientas del agente (#24, §7.2):** `search_catalog`, `get_item_details`, `create_quote` y `handoff_to_human` en `AgentToolbox`.
   - Argumentos validados con Pydantic `extra="forbid"` antes de abrir la transacción: el modelo no puede mandar negocio, cliente, conversación ni precios. El servidor los inyecta desde el `TurnContext` y todo corre como `BOT`.
   - Montos como texto exacto para el grounding (#25); "precio en actualización" si el TC venció; errores con código estable y mensaje para el cliente, sin detalle de la BD ni lo que mandó el modelo.

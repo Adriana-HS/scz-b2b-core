@@ -15,13 +15,11 @@ Cómo se organiza el trabajo para que cualquier persona (o asistente de IA) sepa
 
 **No dependemos de ninguna herramienta de IA para recordar el proyecto:** todo el contexto vive en el repo (este documento, `AGENTS.md`, `SYSTEM_DESIGN.md`, el SRS y los ADRs). Así, Claude, ChatGPT/Codex o una persona nueva pueden continuar sin pérdida.
 
-## 2. Repositorio privado: configuración recomendada
+## 2. Repositorio privado y colaboradora única (ADR-0021)
 
-1. **Settings → General → Danger Zone → Change visibility → Private.**
-2. **Protección de `main`:** en repos privados del plan Free, GitHub **no aplica** las reglas de rama. Opciones:
-   * **GitHub Student Developer Pack** (si alguien del equipo es estudiante; incluye GitHub Pro) → *Settings → Rules → Rulesets*: PR obligatorio, 1 aprobación, CI `database` en verde, sin *force push*.
-   * Sin Pro: misma regla como acuerdo de equipo, más CI que corre en cada PR.
-3. **Colaboradores:** *Settings → Collaborators* (rol *Write* para quien desarrolla, *Maintain* para la responsable).
+1. **Visibilidad:** mantener el repositorio privado.
+2. **Plan y protección:** AHS utiliza GitHub Free y no tiene Pro. En este repositorio privado, `main` no tiene protección remota habilitada. No describir los checks como una barrera que GitHub impone: son condiciones del flujo que AHS verifica antes de fusionar.
+3. **Responsable única:** Adriana Hernández Severich es la única dueña y colaboradora. Cada cambio usa issue, rama y PR; se revisa el diff y la CI del commit actual, y AHS toma la decisión final. No exigir una aprobación de otra persona ni agregar colaboradores para eludir esa restricción. Ver [ADR-0021](adr/0021-gobernanza-colaboradora-unica-github-free.md).
 4. **Secretos de Actions:** *Settings → Secrets and variables → Actions*. Nunca en el código.
 5. **Dependabot:** *Settings → Code security → Dependabot alerts y security updates* (disponible en privados).
 6. **Minutos de Actions:** el plan Free incluye una cuota mensual de minutos para repos privados. Revisar el consumo en *Settings → Billing*.
@@ -86,7 +84,7 @@ Un issue entra a **Listo** solo si tiene: requisitos (RF-xx) o ADR enlazados, cr
 5. Implementar en pasos pequeños; los commits siguen Conventional Commits.
 6. Correr las pruebas localmente; actualizar la documentación afectada y el CHANGELOG.
 7. Abrir el PR con la plantilla y `Closes #<número>`.
-8. Revisión (humana; opcionalmente, una segunda opinión de otro asistente).
+8. Revisión final de AHS con el diff y la CI del commit actual; revisión de seguridad registrada si toca dinero, autenticación o datos personales. No se exige una segunda persona (ADR-0021).
 9. Fusionar (*squash*) y mover el issue a **Hecho**.
 
 ## 6. Trabajo con asistentes de IA
