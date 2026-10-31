@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 PROCESS_CONVERSATION = "PROCESS_CONVERSATION"  # turno del agente para una conversación (#81)
+VERIFY_EVIDENCE = "VERIFY_EVIDENCE"  # evidencia, nunca confirmación de fondos (#31)
 SEND_QUOTE_PDF = "SEND_QUOTE_PDF"  # PDF de una cotización: generar, subir a Meta y encolar (#26)
 
 

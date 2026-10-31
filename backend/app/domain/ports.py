@@ -22,6 +22,7 @@ from app.domain.jobs import Job, QueueStats
 from app.domain.messaging import InboundMessage, WhatsAppChannel
 from app.domain.orders import Quote, QuoteRequest
 from app.domain.outbound import OutboundKind, OutboundRequest, PendingSend, StatusUpdate
+from app.domain.payments import PaymentRepository
 from app.domain.quote_document import QuoteDelivery, QuoteDocument
 from app.domain.tenancy import TenantContext
 
@@ -259,6 +260,9 @@ class UnitOfWork(Protocol):
 
     @property
     def context(self) -> TenantContext: ...
+
+    @property
+    def payments(self) -> PaymentRepository: ...
 
     @property
     def catalog(self) -> CatalogRepository: ...
