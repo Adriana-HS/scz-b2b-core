@@ -1,0 +1,50 @@
+-- #112: diagnóstico reproducible SOLO en Supabase local de pruebas, con psql.
+-- Extensión .psql: diagnóstico manual, fuera del descubrimiento pgTAP (.sql/.pg).
+-- Dos tenants, 5.000 filas por tabla/tenant. No equivale a capacidad de producción.
+-- Cada ejecución termina en ROLLBACK; no ejecutar en staging/producción.
+\set ON_ERROR_STOP on
+\pset tuples_only on
+\pset format unaligned
+-- Fuera de la transacción: limpiar restos de muestras abortadas antes de comparar.
+-- Es mantenimiento local; no se revierte con el ROLLBACK de los datos sintéticos.
+VACUUM (ANALYZE) public.bank_accounts,public.resources,public.business_hours;
+BEGIN;
+\ir ../database/_fixtures.psql
+INSERT INTO public.bank_accounts(organization_id,bank_code,account_holder,account_last4)
+SELECT org,'SINTETICO','Cuenta Sintética','0000'
+FROM unnest(ARRAY['a0000000-0000-4000-8000-000000000000'::uuid,
+                  'b0000000-0000-4000-8000-000000000000'::uuid]) org
+CROSS JOIN generate_series(1,5000) n;
+INSERT INTO public.resources(id,organization_id,name)
+SELECT md5(org::text||n)::uuid,org,'Recurso Sintético '||n
+FROM unnest(ARRAY['a0000000-0000-4000-8000-000000000000'::uuid,
+                  'b0000000-0000-4000-8000-000000000000'::uuid]) org
+CROSS JOIN generate_series(1,5000) n;
+INSERT INTO public.business_hours(organization_id,resource_id,weekday,opens_at,closes_at)
+SELECT organization_id,id,0,'08:00','18:00' FROM public.resources
+WHERE name LIKE 'Recurso Sintético %';
+ANALYZE public.bank_accounts;
+ANALYZE public.resources;
+ANALYZE public.business_hours;
+
+-- Primera muestra de calentamiento y siete observaciones; conservar planes y tiempos.
+CREATE FUNCTION tests.measure_rls(p_case text,p_query text)
+RETURNS SETOF jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_plan jsonb; i integer;
+BEGIN
+    FOR i IN 0..7 LOOP
+        EXECUTE 'EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '||p_query INTO v_plan;
+        RETURN NEXT jsonb_build_object('case',p_case,'sample',i,'explain',v_plan->0);
+    END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION tests.measure_rls(text,text) TO authenticated,app_backend;
+SELECT tests.as_user('a1000000-0000-4000-8000-000000000001','aal2');
+SELECT tests.measure_rls('bank_select','SELECT count(*) FROM public.bank_accounts');
+SELECT tests.measure_rls('resources_select','SELECT count(*) FROM public.resources');
+SELECT tests.measure_rls('hours_select','SELECT count(*) FROM public.business_hours');
+
+-- Un UPDATE real permite comprobar los loops del InitPlan MFA previo, no solo el lint.
+EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON)
+UPDATE public.organizations SET name=name WHERE id='a0000000-0000-4000-8000-000000000000';
+SELECT tests.reset();
+ROLLBACK;
