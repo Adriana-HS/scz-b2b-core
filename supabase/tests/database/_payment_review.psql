@@ -1,0 +1,18 @@
+-- Dos evidencias/órdenes sintéticas; incluir dentro de BEGIN/ROLLBACK después de _fixtures.psql.
+CREATE TEMP TABLE review_orders(k text,id uuid);
+GRANT ALL ON review_orders TO app_backend,authenticated;
+SELECT tests.as_backend('a0000000-0000-4000-8000-000000000000');
+INSERT INTO review_orders SELECT 'live',order_id FROM public.create_quote(
+    'cc000000-0000-4000-8000-00000000000a',NULL,
+    '[{"item_id":"ca000000-0000-4000-8000-000000000003","quantity":1}]');
+INSERT INTO review_orders SELECT 'nan',order_id FROM public.create_quote(
+    'cc000000-0000-4000-8000-00000000000a',NULL,
+    '[{"item_id":"ca000000-0000-4000-8000-000000000003","quantity":1}]');
+UPDATE public.orders SET status='AWAITING_PAYMENT' WHERE id IN(SELECT id FROM review_orders);
+UPDATE public.orders SET status='PAYMENT_REVIEW' WHERE id IN(SELECT id FROM review_orders);
+INSERT INTO public.payment_evidence(id,organization_id,order_id,customer_id,channel,amount_bs,status)
+SELECT CASE k WHEN 'live' THEN 'ee000000-0000-4000-8000-000000000341'::uuid
+              ELSE 'ee000000-0000-4000-8000-000000000342'::uuid END,
+       'a0000000-0000-4000-8000-000000000000',id,'cc000000-0000-4000-8000-00000000000a',
+       'QR_STATIC_RECEIPT',240,'NEEDS_REVIEW' FROM review_orders;
+SELECT tests.reset();
