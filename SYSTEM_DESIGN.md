@@ -592,7 +592,7 @@ Rotación trimestral de secretos (inmediata ante sospecha), registro de accesos 
 
 ### 8.6 Dependencias y cadena de suministro
 
-La CI actual del backend ejecuta `pip-audit`, `gitleaks` y Ruff con reglas de seguridad `S` (derivadas de Bandit); Dependabot propone actualizaciones. Semgrep, el análisis del futuro frontend y la construcción de imágenes forman parte de la estrategia pendiente, no de los checks ya implementados. Dependencias fijadas con `uv.lock`; actions por SHA y herramientas/imágenes de verificación por checksum o digest. Las dependencias afectadas por avisos se actualizan y se vuelve a auditar, sin ignorar el aviso para conseguir una CI verde.
+La CI del backend ejecuta `pip-audit`, `gitleaks` y Ruff con reglas de seguridad `S` (derivadas de Bandit). El dashboard (#38) añade `npm audit` incluyendo desarrollo, ESLint, TypeScript estricto y pruebas de Auth/TOTP reales locales; Dependabot propone actualizaciones para ambos. Semgrep y la construcción de imágenes siguen pendientes. Dependencias fijadas con `uv.lock` y `frontend/package-lock.json`, instalación npm sin scripts de terceros; actions por SHA y herramientas/imágenes de verificación por checksum o digest. Las dependencias afectadas por avisos se actualizan y se vuelve a auditar, sin ignorar el aviso para conseguir una CI verde.
 
 **GitHub Actions:**
 * Cada action se fija por el **SHA completo del commit**, con la versión en un comentario (`actions/checkout@<sha> # v7.0.1`). Una etiqueta como `@v7` puede moverse a otro código; así fue el ataque a `tj-actions` (2025). `scripts/ci/check_repo.py` rechaza cualquier `uses:` sin SHA o sin comentario, y Dependabot actualiza ambos juntos.
