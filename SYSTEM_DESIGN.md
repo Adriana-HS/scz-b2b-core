@@ -274,6 +274,16 @@ sequenceDiagram
 
 **Camino B — QR estático + comprobante (respaldo).** La captura es **evidencia, no prueba**. Las reglas deterministas la clasifican y una persona con MFA la aprueba en el dashboard.
 
+**Avance de #31 (30-oct-2026):** `PaymentPort`/`StaticQrProvider`, entrada `SubmitReceipt` y worker
+`VerifyEvidence` se verifican con BD real y OCR/Storage sintéticos. Cada negocio elige pago completo
+o adelanto; `private.payment_due` calcula primero el adelanto pendiente y, si ya está cubierto, el
+saldo total. Se conservan importes congelados y ajustes por ítem. La migración nueva enlaza el mensaje
+del mismo cliente, protege el archivo limpio y agrega unicidad bancaria canónica global. pHash
+similar o historial incompleto llevan a revisión; sin calibración nunca se prioriza como superado.
+El acuse se encola al recibir, sin afirmar que llegaron fondos. Las conexiones de media/Storage/OCR
+real y el enrutamiento automático siguen pendientes; esta simulación no habilita un piloto.
+Ver [contratos, reintentos y límites](docs/TESTING_PAGOS.md).
+
 ```mermaid
 sequenceDiagram
     autonumber

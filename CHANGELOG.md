@@ -7,6 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 ### Seguridad (lector de PDF de pruebas)
 - **#109:** `pypdf` pasa de 6.21.2 a 6.21.4 y el mínimo queda fijado para cubrir siete avisos detectados por `pip-audit`. Se conserva el lector solo en desarrollo/pruebas, sin ampliar su uso a archivos externos del runtime.
 
+### Pagos simulados (avance de #31)
+- Puertos de pagos/archivos, `StaticQrProvider` y flujo de evidencia con cola, outbox, auditoría e idempotencia. El negocio elige pago completo o adelanto; SQL calcula lo pendiente usando importes congelados.
+- Imágenes JPEG/PNG acotadas y re-codificadas sin EXIF, SHA del original y del archivo limpio, pHash versionado y reglas deterministas. La migración nueva enlaza el mensaje del mismo cliente y protege la unicidad bancaria canónica global sin exponer otro tenant.
+- `AUTO_CHECK_PASSED` nunca confirma fondos; sin calibración siempre se solicita revisión. Simulaciones con BD real y dobles de OCR/Storage, sin Meta ni claves. #31 sigue abierta por las conexiones externas y el enrutamiento; #33 por calibración y #34 por la API humana con MFA. Ver [ejecución y límites](docs/TESTING_PAGOS.md).
+- Verificación: 825 pruebas backend aprobadas, 2 evals reales omitidas, 96,42 % de cobertura y 333 pgTAP; revisión de seguridad en `docs/reviews/2026-10-30-comprobantes-simulados.md`. Se conserva el límite de decodificación incluso al cancelar la entrada.
+
 ### Seguridad (agente)
 - **Importes respaldados por campos monetarios (#107, seguimiento de #25):** el stock, la duración y los atributos del catálogo ya no pueden validar un precio dicho por el modelo. La guardia toma solo campos monetarios y TC en las posiciones del contrato, rechaza errores y números no finitos, y conserva `Decimal` exacto. Un intento de usar el stock como precio termina en la plantilla segura, también con herramientas y outbox reales sobre la BD local.
 - **Evals y trazabilidad:** se agrega `imp-34`, inyección que intenta convertir las 12 unidades de FRE-001 en un precio de 12 Bs. Las evals reales y los límites de costo concurrente siguen pendientes en #25/#28. `AGENTS.md` incorpora el informe final solicitado por AHS: cambios, pruebas, pendientes y siguiente paso.
