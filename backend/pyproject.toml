@@ -50,7 +50,7 @@ packages = ["app"]
 constraint-dependencies = [
     "certifi>=2026.10.19",  # PYSEC-2026-4320 / GHSA-6q48-6c7w-9gw2
     "filelock>=4.2.1",     # correcciones de seguridad de la versión 4.2.1
-    "pypdf>=6.21.2",      # correcciones del lector de PDF usado por las pruebas
+    "pypdf>=6.21.4",      # correcciones del lector de PDF usado por las pruebas (#109)
 ]
 
 # ---------------------------------------------------------------------------

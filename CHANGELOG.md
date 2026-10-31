@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Seguridad (lector de PDF de pruebas)
+- **#109:** `pypdf` pasa de 6.21.2 a 6.21.4 y el mínimo queda fijado para cubrir siete avisos detectados por `pip-audit`. Se conserva el lector solo en desarrollo/pruebas, sin ampliar su uso a archivos externos del runtime.
+
 ### Seguridad (agente)
 - **Importes respaldados por campos monetarios (#107, seguimiento de #25):** el stock, la duración y los atributos del catálogo ya no pueden validar un precio dicho por el modelo. La guardia toma solo campos monetarios y TC en las posiciones del contrato, rechaza errores y números no finitos, y conserva `Decimal` exacto. Un intento de usar el stock como precio termina en la plantilla segura, también con herramientas y outbox reales sobre la BD local.
 - **Evals y trazabilidad:** se agrega `imp-34`, inyección que intenta convertir las 12 unidades de FRE-001 en un precio de 12 Bs. Las evals reales y los límites de costo concurrente siguen pendientes en #25/#28. `AGENTS.md` incorpora el informe final solicitado por AHS: cambios, pruebas, pendientes y siguiente paso.
