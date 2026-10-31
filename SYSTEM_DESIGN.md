@@ -370,6 +370,7 @@ Tablas internas (esquema `private`, **no expuesto** por la API REST): `inbound_e
 4. **Nada financiero se borra:** `ON DELETE RESTRICT`, sin privilegio `DELETE` para los roles de runtime, `payments`/`exchange_rates`/`audit_log` *append-only* por trigger.
 5. **Columnas derivadas por el motor:** `line_total_bs` (generada), `total_bs` y `deposit_required_bs` (trigger), `search_text` y `sku_normalized` (generadas).
 6. **Configuración por tenant validada:** `organizations.config` es JSONB, pero el backend la valida contra un esquema Pydantic versionado (`config_schema_version`) antes de guardarla.
+7. **RLS por comando (#112):** cuentas, recursos y horarios tienen una sola política SELECT para miembros; las escrituras administrativas se autorizan por INSERT/UPDATE/DELETE. Se conservan rol, tenant y MFA de las políticas anteriores. La consulta del JWT usa un subquery no correlacionado; ya existía InitPlan antes de normalizar la expresión. [Evidencia y mediciones](docs/reviews/2026-10-30-optimizacion-rls.md).
 
 ### 5.3 Invariantes garantizadas por el motor
 

@@ -33,6 +33,7 @@ Los documentos confidenciales viven en el almacenamiento seguro del equipo (por 
 
 * **Identidad:** configura `git config user.name` y `user.email`. Para no exponer tu correo personal, usa el correo *noreply* de GitHub (*Settings → Emails → Keep my email addresses private*).
 * **Mensajes:** Conventional Commits en español, en imperativo y con un alcance (`feat(pagos): agrega regla de beneficiario`). Un commit = un cambio lógico; nada de "varios cambios".
+* **PRs:** título con Conventional Commits y el issue (`perf(db): optimiza políticas RLS (#112)`). La descripción empieza con `Closes #n` (o `Refs #n` si queda trabajo) y sigue el formato de los PR #84/#86/#87: **Qué hace**, **Para revisar**, **Pruebas**, **Fuera de alcance**, más tipo y checklist. Adaptar el contenido al cambio y registrar solo resultados comprobados. El mensaje de merge conserva un título concreto y la referencia al issue.
 * **Nunca** directo a `main`: rama + PR (el hook `no-commit-to-branch` lo impide localmente).
 * **Hooks:** `pip install pre-commit && pre-commit install` activa la detección de secretos (gitleaks), claves privadas, archivos grandes y formato.
 * **Asistentes de IA:** son herramientas, no autores. Los commits y PRs **no** llevan *trailers* `Co-authored-by:` ni pies del tipo "Generated with …": la única autora y titular es AHS (ver `LICENSE` y `AGENTS.md`). Lo que importa es que ella revisó y aprobó el PR.
