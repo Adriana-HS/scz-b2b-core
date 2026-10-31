@@ -48,9 +48,13 @@ Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para 
 | `17_seeds.test.sql` | #27: la importadora y la clínica de ejemplo existen; ≥ 25 repuestos en USD y Bs de ≥ 5 categorías, con uno sin stock; TC inicial explícito y todo repuesto cotizable; búsqueda de texto; ≥ 15 servicios con duración y profesionales con horario; sin marcas, sin clientes y con números sintéticos | 13 |
 | `18_agent_tools.test.sql` | #24: la ficha de un ítem da el mismo precio, stock y estado que la búsqueda; descuenta reservas; con el TC vencido no hay precio en USD; solo atributos públicos; nada de otro negocio ni de ítems dados de baja; el paso a una persona guarda motivo y resumen, con motivo de una lista cerrada y resumen acotado; solo el backend | 16 |
 | `19_search_synonyms.test.sql` | #23: sinónimos por rubro de solo lectura y normalizados; expansión en singular o plural; un rubro no usa los de otro; sin operadores inyectados; búsquedas con los seeds; sin trabajos `EMBED_ITEM` (ADR-0020) | 16 |
-| **Total** | | **313** |
+| `20_receipt_pipeline.test.sql` | #31: adelanto/saldo en SQL, mensaje y ruta inmutables, aislamiento y unicidad bancaria canónica global; duplicados conservados | 20 |
+| **Total** | | **333** |
 
 `_fixtures.psql` crea dos tenants sintéticos y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
+
+Para el flujo de pagos sin claves ni Meta, ver [TESTING_PAGOS.md](TESTING_PAGOS.md). Las pruebas usan
+imágenes generadas en memoria y extracción guionada; no acreditan precisión OCR ni envío real.
 
 ### Verificación local sin Docker
 
