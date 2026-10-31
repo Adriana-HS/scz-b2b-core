@@ -27,13 +27,15 @@ from app.application.agent import ProcessConversation
 from app.application.agent_tools import AgentToolbox, TurnContext
 from app.application.ai import CircuitBreaker, RecordLlmCalls, resilient_chat_model
 from app.application.outbound import SEND_OUTBOUND, SendOutbound
+from app.application.payments import VerifyEvidence
 from app.application.quote_document import SendQuoteDocument
 from app.application.worker import JobHandler, JobRunner, default_maintenance
 from app.core.config import Settings, get_settings
 from app.core.observability import setup_observability
 from app.domain.ai import AiPurpose
-from app.domain.jobs import PROCESS_CONVERSATION, SEND_QUOTE_PDF
-from app.domain.ports import ChatModel
+from app.domain.jobs import PROCESS_CONVERSATION, SEND_QUOTE_PDF, VERIFY_EVIDENCE
+from app.domain.payments import ReceiptStorage, ReviewPolicy
+from app.domain.ports import ChatModel, VisionExtractor
 from app.infrastructure.ai.anthropic import PROVIDER as ANTHROPIC
 from app.infrastructure.ai.anthropic import AnthropicChatModel
 from app.infrastructure.ai.gemini import PROVIDER as GEMINI
@@ -50,10 +52,25 @@ logger = logging.getLogger("scz.worker")
 
 
 def build_handlers(
-    settings: Settings, pool: asyncpg.Pool, http: httpx.AsyncClient
+    settings: Settings,
+    pool: asyncpg.Pool,
+    http: httpx.AsyncClient,
+    *,
+    receipt_storage: ReceiptStorage | None = None,
+    receipt_vision: VisionExtractor | None = None,
+    receipt_model: str | None = None,
+    receipt_policy: ReviewPolicy | None = None,
 ) -> Mapping[str, JobHandler]:
     """Tipo de trabajo -> handler. Agregar aquí cada handler nuevo (y su prueba)."""
     handlers: dict[str, JobHandler] = {}
+    if receipt_storage is not None and receipt_vision is not None and receipt_model:
+        handlers[VERIFY_EVIDENCE] = VerifyEvidence(
+            unit_of_work=unit_of_work_factory(pool),
+            storage=receipt_storage,
+            vision=receipt_vision,
+            model=receipt_model,
+            policy=receipt_policy,
+        )
     if settings.meta_graph_api_version is not None:
         sender = CloudApiSender(http, api_version=settings.meta_graph_api_version)
         handlers[SEND_OUTBOUND] = SendOutbound(
