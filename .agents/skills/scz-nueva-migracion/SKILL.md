@@ -14,7 +14,7 @@ Si está instalada, carga también la skill `supabase-postgres-best-practices` (
 - [ ] `organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT`
 - [ ] `UNIQUE (organization_id, id)` si otras tablas la referencian
 - [ ] FK a entidades del mismo tenant **compuestas**: `FOREIGN KEY (organization_id, x_id) REFERENCES … (organization_id, id)`
-- [ ] Dinero `numeric(12,2)`, TC `numeric(10,4)`, fechas `timestamptz`; `CHECK` de rangos
+- [ ] Dinero `numeric(12,2)`, TC `numeric(10,4)`, fechas `timestamptz`; `CHECK` de rangos y de finitud con `private.numeric_is_finite(columna)`. En PostgreSQL `NaN` satisface `>= 0`: el rango por sí solo no basta. Todo `numeric` público nuevo debe incluir su guarda `finite_<columna>`.
 - [ ] `created_at`/`updated_at` + trigger `private.tg_set_updated_at`
 - [ ] Índices en FKs y filtros calientes; índices parciales donde corresponda
 - [ ] `ALTER TABLE … ENABLE ROW LEVEL SECURITY`

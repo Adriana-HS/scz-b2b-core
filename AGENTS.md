@@ -15,7 +15,7 @@ SCZ-B2B-Core: SaaS multi-tenant de atención, cotización, agenda y conciliació
 ## Reglas no negociables
 - **Multi-tenant:** toda tabla de negocio lleva `organization_id`, RLS, políticas `TO app_backend` y `TO authenticated`, FK compuestas `(organization_id, id)` y prueba pgTAP de aislamiento.
 - **El backend NUNCA usa la service role para datos.** Usa el rol `app_backend` dentro de un `UnitOfWork` que ejecuta `SET LOCAL app.current_org_id` y `SET LOCAL app.actor`.
-- **Dinero:** `Decimal` en Python y `numeric` en SQL. Los precios, el IVA, el TC, la seña y los totales los calcula **solo** la BD (`private.unit_price_bs`, `private.tax_breakdown`, triggers). Python formatea, no recalcula.
+- **Dinero:** `Decimal` en Python y `numeric` en SQL, siempre finitos (sin NaN ni infinitos; `private.numeric_is_finite` en los CHECK). Los precios, el IVA, el TC, la seña y los totales los calcula **solo** la BD (`private.unit_price_bs`, `private.tax_breakdown`, triggers). Python formatea, no recalcula.
 - **El LLM no calcula, no confirma pagos ni cambia estados.** Las herramientas reciben IDs y cantidades; el servidor inyecta tenant y cliente. Toda cifra que diga el bot debe venir de una herramienta (*grounding* numérico).
 - **Pagos:** la plataforma no custodia fondos ni cobra comisiones sobre ventas o pagos (ADR-0013, ADR-0014). MVP: QR estático **del negocio** + comprobante + aprobación humana con MFA. Un comprobante es *evidencia*; solo `payments` confirma.
 - **Mínimo regulatorio (ADR-0014):** no implementar facturación SIAT, OpenBCB ni integraciones bancarias en el MVP; no pedir CI, NIT ni números de cuenta por el chat; plantillas solo con opt-in y respetando el opt-out.
@@ -35,6 +35,8 @@ Verificación sin Docker: ver `docs/TESTING.md`.
 
 ## Flujo por tarea
 Un issue → rama `feat/<n>-<slug>` → pruebas primero → implementación → docs y CHANGELOG → PR con `Closes #n`. Definición de terminado: `SYSTEM_DESIGN.md` §13.3. Commits: Conventional Commits en español (`feat(pagos): …`).
+
+Cada commit representa un cambio lógico verificable. Una tarea puede necesitar varios commits; evalúa la separación por responsabilidad, sin imponer un único commit ni fragmentar artificialmente.
 
 ## Skills del proyecto
 En `.agents/skills/` (fuente única; Claude Code las ve por los puentes de `.claude/skills/`): `scz-implementar-issue`, `scz-nueva-migracion`, `scz-revision-seguridad`, `scz-nuevo-adr`, `scz-nuevo-rubro`. Úsalas cuando la tarea coincida. Si cambias el `name` o la `description` de una skill, copia el mismo frontmatter a su puente (lo verifica `scripts/ci/check_repo.py`).

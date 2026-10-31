@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Revisión humana de pagos (#34)
+- API por Supabase/PostgREST y JWT original, siguiendo ADR-0011: listado por cursor (máximo 100), detalle con RLS, importes como texto exacto y proyección sin OCR libre. Se reutilizan las RPC de aprobación/rechazo y la auditoría financiera.
+- Las RPC verifican sesión vigente y usuario habilitado; OWNER/ADMIN siempre con MFA para aprobar. Se corrige el caso reproducido de `NaN` que permitía insertar un pago: validación antes de convertir el monto y CHECK de finitud en cada columna `numeric` pública actual. Una segunda aprobación concurrente no duplica el libro.
+- Verificación local: 845 pruebas backend aprobadas, 2 evals reales omitidas, 96,42 % de cobertura y 357 pgTAP sobre 24 migraciones. Incluye 20 pruebas HTTP con PostgREST real, JWTs y datos sintéticos. Sin despliegue remoto ni prueba de enrolamiento TOTP real; dashboard/login #38, visor #40 y nueve advertencias RLS preexistentes (#112) pendientes. [Contrato](docs/API_REVISION_PAGOS.md) y [revisión de seguridad](docs/reviews/2026-10-30-revision-humana-pagos.md).
+
 ### Seguridad (lector de PDF de pruebas)
 - **#109:** `pypdf` pasa de 6.21.2 a 6.21.4 y el mínimo queda fijado para cubrir siete avisos detectados por `pip-audit`. Se conserva el lector solo en desarrollo/pruebas, sin ampliar su uso a archivos externos del runtime.
 
