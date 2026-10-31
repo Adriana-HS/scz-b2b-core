@@ -284,6 +284,14 @@ El acuse se encola al recibir, sin afirmar que llegaron fondos. Las conexiones d
 real y el enrutamiento automático siguen pendientes; esta simulación no habilita un piloto.
 Ver [contratos, reintentos y límites](docs/TESTING_PAGOS.md).
 
+**API de revisión humana (#34):** el dashboard usa la Data API de Supabase con el JWT original
+del usuario, conforme a ADR-0011. `list_payment_evidence` pagina pendientes por fecha/UUID y
+`get_payment_evidence` devuelve el detalle con RLS; los importes salen como texto exacto.
+`approve_payment_evidence` conserva OWNER/ADMIN con `aal2`, bloqueo de evidencia y registro
+atómico/auditado en `payments`; `reject_payment_evidence` admite STAFF sin mover dinero.
+Las cuatro RPC comprueban que la sesión sigue vigente. No se añade un proxy FastAPI ni se
+implementa todavía el dashboard/login #38 ni el visor #40. Ver [contrato y errores](docs/API_REVISION_PAGOS.md).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -389,6 +397,8 @@ Tablas internas (esquema `private`, **no expuesto** por la API REST): `inbound_e
 | I-20 | Las evidencias siguen su FSM; `APPROVED` y los rechazos humanos solo desde las RPC de revisión; los datos verificados no cambian | `private.evidence_transitions` + `trg_payment_evidence_guard` + columnas acotadas | 08-#26…#40 |
 | I-21 | Una orden con pagos registrados (`amount_paid_bs > 0`) no sale del flujo sin una persona: cancelarla exige OWNER/ADMIN con aal2 y el vencimiento automático la omite | `trg_orders_paid_exit_guard` (migración 12) y el filtro `amount_paid_bs = 0` de `expire_stale_orders` (migración 13) | 09-#3…#18, 10-#2…#9 |
 | I-22 | Un cambio de precio sensible (precio 0, cambio de moneda o variación mayor a `price_change_mfa_threshold_pct`, 30 % por defecto) requiere OWNER/ADMIN con aal2; el backend nunca cambia precios; cada cambio aplicado avisa al dueño | `trg_catalog_price_guard` + `trg_catalog_price_alert` (ADR-0016) | 11-#1…#20 |
+| I-23 | Ningún `numeric` público actual admite NaN ni infinitos; aprobar rechaza también exceso de precisión antes de convertir el importe | `finite_<columna>` con `private.numeric_is_finite`, validación de la RPC (migración 23) | pgTAP 21 y HTTP `test_importes_hostiles_sin_efectos` |
+| I-24 | Las RPC de revisión de pagos no aceptan una sesión revocada, ajena o de un usuario eliminado/suspendido, aunque su JWT no haya vencido | `private.require_human_session` comprueba `auth.sessions`/`auth.users` (migraciones 23/24) | pgTAP 21/22 y HTTP `test_sesion_revocada_y_usuario_suspendido` |
 
 **Prueba de concurrencia (ejecutada):** 4 sesiones simultáneas pidieron 2 unidades de un ítem con stock 3; una obtuvo `COT-2026-000001` y tres recibieron `OUT_OF_STOCK`. Otras 4 sesiones pidieron el mismo horario; una obtuvo `CITA-2026-000001` y tres recibieron `SLOT_TAKEN`.
 
@@ -555,6 +565,7 @@ Cada rubro es un paquete `app/verticals/<rubro>/` que implementa `VerticalPolicy
 ### 8.2 Identidad y acceso
 
 * **Dashboard:** Supabase Auth, MFA TOTP obligatorio para `OWNER`/`ADMIN`. Roles: `OWNER` (todo), `ADMIN` (todo excepto membresías), `STAFF` (catálogo, con cambios de precio dentro del umbral del negocio, conversaciones, agenda, rechazar evidencias y cancelar órdenes antes del pago; sin reembolsos ni cancelaciones de órdenes pagadas o en revisión), `AUDITOR` (solo lectura).
+* **API humana de pagos (#34):** JWT original verificado por PostgREST; nunca un JWT construido por el backend. Las RPC comprueban `session_id`, titular, vigencia y estado del usuario en Auth, además de membresía/RLS y MFA al aprobar. Sin parámetros externos de tenant, actor o nivel MFA; respuesta exitosa con `Cache-Control: no-store`. La comprobación de revocación se limita a estas RPC, no se atribuye a toda la Data API. Contrato en [API_REVISION_PAGOS.md](docs/API_REVISION_PAGOS.md).
 * **Backend:** rol `app_backend` (LOGIN, sin BYPASSRLS, sin `DELETE`). Cada unidad de trabajo abre una transacción y ejecuta `SET LOCAL app.current_org_id` y `SET LOCAL app.actor` (`BOT` o `SYSTEM`; si falta, la BD asume `BOT`). El *repository* no expone ninguna forma de consultar sin tenant. En el MVP no tiene INSERT en `payments` (ADR-0014) y en `payment_evidence` solo actualiza el estado y los resultados de OCR/reglas, nunca `reviewed_by`, `reviewed_at` ni `review_note`.
 * **Webhook → tenant:** `metadata.phone_number_id` → `private.resolve_whatsapp_channel()` (única función que lee antes de fijar el tenant). Si el número no se conoce, se responde 200 y se registra el evento. No se responde 4xx, porque Meta reintentaría.
 

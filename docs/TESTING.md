@@ -13,7 +13,7 @@ En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP
 
 | Job | Qué verifica | Exigido antes de fusionar |
 | :--- | :--- | :---: |
-| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 313 pruebas pgTAP | Sí |
+| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 357 pruebas pgTAP | Sí |
 | `database` → lint | `supabase db lint --fail-on error` (plpgsql_check) sobre las funciones | Sí (el primer reporte, del 16-oct-2026, salió sin errores) |
 | `backend` | `ruff`, `mypy --strict`, `import-linter`, `pytest` (cobertura ≥ 85 %) y `pip-audit` sobre `backend/` (ver abajo) | Sí |
 | `alerts` | `promtool check rules` y `promtool test rules` sobre `ops/alerts/` (imagen oficial de Prometheus fijada por digest): sintaxis y disparo de cada alerta con series sintéticas | Sí |
@@ -49,12 +49,38 @@ Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para 
 | `18_agent_tools.test.sql` | #24: la ficha de un ítem da el mismo precio, stock y estado que la búsqueda; descuenta reservas; con el TC vencido no hay precio en USD; solo atributos públicos; nada de otro negocio ni de ítems dados de baja; el paso a una persona guarda motivo y resumen, con motivo de una lista cerrada y resumen acotado; solo el backend | 16 |
 | `19_search_synonyms.test.sql` | #23: sinónimos por rubro de solo lectura y normalizados; expansión en singular o plural; un rubro no usa los de otro; sin operadores inyectados; búsquedas con los seeds; sin trabajos `EMBED_ITEM` (ADR-0020) | 16 |
 | `20_receipt_pipeline.test.sql` | #31: adelanto/saldo en SQL, mensaje y ruta inmutables, aislamiento y unicidad bancaria canónica global; duplicados conservados | 20 |
-| **Total** | | **333** |
+| `21_human_payment_review.test.sql` | #34: NaN sin efectos, finitud en todo numeric público actual, backend sin aprobación, sesión revocada | 8 |
+| `22_payment_review_api.test.sql` | #34: proyección privada, permisos, importes exactos, cursor, aislamiento, AUDITOR/STAFF y revocación | 16 |
+| **Total** | | **357** |
 
-`_fixtures.psql` crea dos tenants sintéticos y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
+`_fixtures.psql` crea dos tenants, usuarios y sesiones Auth sintéticos, y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
 
 Para el flujo de pagos sin claves ni Meta, ver [TESTING_PAGOS.md](TESTING_PAGOS.md). Las pruebas usan
 imágenes generadas en memoria y extracción guionada; no acreditan precisión OCR ni envío real.
+
+### API humana de pagos (#34)
+
+`backend/tests/integration/test_payment_review_http.py` ejecuta 20 casos HTTP contra PostgREST
+real efímero y PostgreSQL local. Comprueba firma/caducidad del JWT, sesión revocada/suspendida,
+MFA, roles, aislamiento, importes hostiles, cursor y dos aprobaciones simultáneas con un solo pago.
+No sustituye la prueba de enrolamiento/challenge TOTP real en el futuro dashboard (#38).
+
+Después de aplicar las 24 migraciones en una BD local de pruebas, desde `backend/`:
+
+```bash
+SCZ_REQUIRE_DB=1 uv run pytest tests/integration/test_payment_review_http.py --no-cov -q
+```
+
+En PowerShell: `$env:SCZ_REQUIRE_DB='1'` y luego `uv run pytest` con los mismos argumentos.
+Si la BD dedicada no usa 54322, configurar `SCZ_TEST_DATABASE_ADMIN_URL` con su URL local
+de administrador; nunca con credenciales remotas. No se requiere ninguna API key de proveedor.
+Docker debe estar disponible: el helper identifica el contenedor Supabase por ese puerto,
+crea un rol de conexión temporal con solo `authenticated`/`anon` y firma JWTs de prueba con
+una clave aleatoria. No modifica el rol `authenticator`. Imagen oficial fijada por digest en
+`tests/integration/review_api.py`, puerto HTTP aleatorio limitado a loopback, contenedor sin
+capabilities y filesystem de solo lectura. Al terminar elimina el contenedor y su rol temporal.
+Con `SCZ_REQUIRE_DB=1`, la ausencia de BD/Docker falla; no se convierte en una prueba omitida.
+Contrato de uso real y límites: [API_REVISION_PAGOS.md](API_REVISION_PAGOS.md).
 
 ### Verificación local sin Docker
 
