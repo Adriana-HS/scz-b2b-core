@@ -15,7 +15,7 @@ SELECT throws_ok($$ SELECT count(*) FROM private.inbound_events $$, '42501', NUL
 SELECT tests.reset();
 
 -- --- dashboard: OWNER A ------------------------------------------------------
-SELECT tests.as_user('a1000000-0000-4000-8000-000000000001');
+SELECT tests.as_user('a1000000-0000-4000-8000-000000000001','aal2');
 SELECT is((SELECT count(*)::int FROM public.catalog_items), 3, 'OWNER A ve solo sus 3 ítems');
 SELECT is((SELECT count(*)::int FROM public.catalog_items
            WHERE organization_id = 'b0000000-0000-4000-8000-000000000000'), 0, 'OWNER A no ve el catálogo de B');
@@ -88,7 +88,7 @@ SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid = p.
 INSERT INTO storage.objects (bucket_id, name) VALUES
     ('qr-receipts', 'a0000000-0000-4000-8000-000000000000/2026/10/recibo-a.jpg'),
     ('qr-receipts', 'b0000000-0000-4000-8000-000000000000/2026/10/recibo-b.jpg');
-SELECT tests.as_user('a1000000-0000-4000-8000-000000000001');
+SELECT tests.as_user('a1000000-0000-4000-8000-000000000001','aal2');
 SELECT is((SELECT count(*)::int FROM storage.objects), 1, 'OWNER A solo ve comprobantes de su tenant en Storage');
 SELECT tests.reset();
 

@@ -8,7 +8,7 @@
 -- ============================================================================
 BEGIN;
 \ir _fixtures.psql
-SELECT plan(40);
+SELECT plan(43);
 
 -- --- Preparación ------------------------------------------------------------------
 -- AMORT-77 sin seña (para órdenes que se confirman sin pago); FIL-0001 con seña 50 %
@@ -126,13 +126,19 @@ SELECT throws_ok($$ UPDATE public.orders SET status = 'CANCELLED' WHERE id = (SE
 SELECT tests.reset();
 
 SELECT tests.as_user('a1000000-0000-4000-8000-000000000001', 'aal1');   -- OWNER sin MFA
-SELECT throws_ok($$ UPDATE public.orders SET status = 'REFUNDED' WHERE id = (SELECT id FROM ord WHERE k = 'C1') $$,
-    '42501', NULL, 'OWNER sin MFA no reembolsa');
-SELECT throws_ok($$ UPDATE public.orders SET status = 'CANCELLED' WHERE id = (SELECT id FROM ord WHERE k = 'R1') $$,
-    '42501', NULL, 'OWNER sin MFA no cancela una orden en revisión de pago');
+SELECT lives_ok($$ UPDATE public.orders SET status='REFUNDED' WHERE id=(SELECT id FROM ord WHERE k='C1') $$,
+    'OWNER sin MFA no ve filas para reembolsar');
+SELECT lives_ok($$ UPDATE public.orders SET status='CANCELLED' WHERE id=(SELECT id FROM ord WHERE k='R1') $$,
+    'OWNER sin MFA no ve filas para cancelar');
 SELECT lives_ok($$ UPDATE public.orders SET status = 'CANCELLED' WHERE id = (SELECT id FROM ord WHERE k = 'C2') $$,
-    'OWNER sin MFA sí cancela antes del pago (mismo alcance que STAFF)');
+    'OWNER sin MFA tampoco ve filas antes del pago');
 SELECT tests.reset();
+SELECT is((SELECT status::text FROM public.orders WHERE id=(SELECT id FROM ord WHERE k='C1')),
+    'CONFIRMED','sin MFA no se aplicó el reembolso');
+SELECT is((SELECT status::text FROM public.orders WHERE id=(SELECT id FROM ord WHERE k='R1')),
+    'PAYMENT_REVIEW','sin MFA no se canceló la revisión');
+SELECT is((SELECT status::text FROM public.orders WHERE id=(SELECT id FROM ord WHERE k='C2')),
+    'QUOTED','sin MFA no se canceló la cotización');
 
 SELECT tests.as_user('a1000000-0000-4000-8000-000000000001', 'aal2');   -- OWNER con MFA
 SELECT lives_ok($$ UPDATE public.orders SET status = 'CANCELLED' WHERE id = (SELECT id FROM ord WHERE k = 'R1') $$,

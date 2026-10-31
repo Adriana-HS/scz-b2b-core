@@ -96,7 +96,7 @@ SELECT tests.reset();
 
 SELECT tests.as_user('a1000000-0000-4000-8000-000000000001', 'aal1');   -- OWNER sin MFA
 SELECT is(tests.hint_of($$ UPDATE public.orders SET status = 'CANCELLED' WHERE id = (SELECT id FROM ord WHERE k = 'P1') $$),
-    'MFA_REQUIRED', 'OWNER sin MFA no cancela una orden con pagos');
+    NULL::text, 'RLS oculta la orden al OWNER sin MFA; el estado se verifica debajo');
 SELECT tests.reset();
 
 SELECT is((SELECT status::text FROM public.orders WHERE id = (SELECT id FROM ord WHERE k = 'P1')),
