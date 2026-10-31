@@ -125,7 +125,8 @@ aplicar a un entorno compartido, evaluar volumen, ventana y respaldo. No se apli
 
 Paginación por cursor, índice parcial por tenant/fecha/UUID y límite de 100 acotan cada respuesta.
 Se reutiliza el pool de la Data API. No se ha medido aún capacidad de negocios simultáneos
-ni p99 de esta bandeja; siguen pendientes carga representativa y optimización RLS (#112).
+ni p99 de esta bandeja; sigue pendiente carga representativa. Para la optimización RLS #112,
+ver [mediciones y límites](reviews/2026-10-30-optimizacion-rls.md).
 
 Verificación: [TESTING.md](TESTING.md) y [revisión de seguridad](reviews/2026-10-30-revision-humana-pagos.md).
 Las pruebas HTTP usan PostgREST real, firmas JWT y datos sintéticos sobre PostgreSQL local.

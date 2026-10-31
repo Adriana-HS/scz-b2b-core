@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Rendimiento RLS (#112)
+- Las escrituras administrativas de cuentas, recursos y horarios se separan por comando; SELECT conserva solo la política de miembros. Misma autorización por tenant/rol/MFA, sin cambios de grants, backend, funciones ni datos.
+- Seis avisos `auth_rls_initplan` resultaron falsos positivos: el valor MFA ya estaba en un InitPlan. Se normaliza la expresión para que el analizador la reconozca; no se atribuye a ello una mejora de tiempo. Advisors local pasa de nueve advertencias a cero.
+- 246 aserciones pgTAP nuevas (603 en total sobre 25 migraciones), matriz de roles/aal1/aal2, membresías de distinto nivel en dos negocios y benchmark SQL local reproducible. Backend: 845 pruebas aprobadas, 2 evals reales omitidas, cobertura 96,42 %. [Mediciones, revisión de seguridad y límites](docs/reviews/2026-10-30-optimizacion-rls.md). La plantilla de PR conserva el estilo solicitado: qué hace, para revisar, pruebas y fuera de alcance.
+
 ### Revisión humana de pagos (#34)
 - API por Supabase/PostgREST y JWT original, siguiendo ADR-0011: listado por cursor (máximo 100), detalle con RLS, importes como texto exacto y proyección sin OCR libre. Se reutilizan las RPC de aprobación/rechazo y la auditoría financiera.
 - Las RPC verifican sesión vigente y usuario habilitado; OWNER/ADMIN siempre con MFA para aprobar. Se corrige el caso reproducido de `NaN` que permitía insertar un pago: validación antes de convertir el monto y CHECK de finitud en cada columna `numeric` pública actual. Una segunda aprobación concurrente no duplica el libro.

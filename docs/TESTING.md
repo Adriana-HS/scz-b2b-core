@@ -13,7 +13,7 @@ En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP
 
 | Job | Qué verifica | Exigido antes de fusionar |
 | :--- | :--- | :---: |
-| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 357 pruebas pgTAP | Sí |
+| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 603 pruebas pgTAP | Sí |
 | `database` → lint | `supabase db lint --fail-on error` (plpgsql_check) sobre las funciones | Sí (el primer reporte, del 16-oct-2026, salió sin errores) |
 | `backend` | `ruff`, `mypy --strict`, `import-linter`, `pytest` (cobertura ≥ 85 %) y `pip-audit` sobre `backend/` (ver abajo) | Sí |
 | `alerts` | `promtool check rules` y `promtool test rules` sobre `ops/alerts/` (imagen oficial de Prometheus fijada por digest): sintaxis y disparo de cada alerta con series sintéticas | Sí |
@@ -51,7 +51,8 @@ Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para 
 | `20_receipt_pipeline.test.sql` | #31: adelanto/saldo en SQL, mensaje y ruta inmutables, aislamiento y unicidad bancaria canónica global; duplicados conservados | 20 |
 | `21_human_payment_review.test.sql` | #34: NaN sin efectos, finitud en todo numeric público actual, backend sin aprobación, sesión revocada | 8 |
 | `22_payment_review_api.test.sql` | #34: proyección privada, permisos, importes exactos, cursor, aislamiento, AUDITOR/STAFF y revocación | 16 |
-| **Total** | | **357** |
+| `23_rls_policy_equivalence.test.sql` | #112: roles/aal1/aal2, membresías mixtas en dos tenants, CRUD administrativo, MFA, autor del TC, rol propio, anon/backend y lectura sin rama duplicada | 246 |
+| **Total** | | **603** |
 
 `_fixtures.psql` crea dos tenants, usuarios y sesiones Auth sintéticos, y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
 
@@ -81,6 +82,38 @@ una clave aleatoria. No modifica el rol `authenticator`. Imagen oficial fijada p
 capabilities y filesystem de solo lectura. Al terminar elimina el contenedor y su rol temporal.
 Con `SCZ_REQUIRE_DB=1`, la ausencia de BD/Docker falla; no se convierte en una prueba omitida.
 Contrato de uso real y límites: [API_REVISION_PAGOS.md](API_REVISION_PAGOS.md).
+
+### Equivalencia y rendimiento RLS (#112)
+
+La matriz pgTAP conserva las reglas anteriores para OWNER, ADMIN, STAFF y AUDITOR con
+aal1/aal2, además de otro tenant y un usuario sin membresía. Cada sonda de escritura es
+INVOKER y revierte su subtransacción, incluso al tener éxito: una celda no altera los
+permisos/datos/auditoría de la siguiente. Se comprueban también anon, backend sin contexto,
+FK/RLS previas y una sola política de lectura por tabla objetivo.
+
+Benchmark manual: `supabase/tests/benchmarks/rls_policies.psql`. La extensión lo mantiene
+fuera del descubrimiento de pgTAP (`.sql`/`.pg`). Requiere **psql en una BD
+local dedicada con las migraciones**, nunca staging/producción. Ejemplo con el contenedor
+aislado de esta verificación (55432, proyecto `scz-verificacion-103`):
+
+```powershell
+docker cp supabase/tests supabase_db_scz-verificacion-103:/tmp/scz-rls-bench
+docker exec supabase_db_scz-verificacion-103 psql -U postgres -d postgres -f /tmp/scz-rls-bench/benchmarks/rls_policies.psql
+```
+
+El destino del `docker cp` debe ser nuevo en esa corrida; un directorio existente puede
+anidar otra carpeta `tests`. El script hace VACUUM/ANALYZE local antes de comenzar, crea
+dos tenants y 5.000 filas por tabla/tenant, descarta el calentamiento y emite siete planes
+JSON por lectura. Los datos y el UPDATE de diagnóstico se revierten con ROLLBACK; el
+mantenimiento/estadísticas previo no se revierte. Esa limpieza evita confundir páginas de
+filas abortadas con costo de RLS. No hay umbral de milisegundos en CI ni afirmación de
+capacidad de negocios basada en este benchmark.
+
+Para comparar versiones, conservar el mismo script y configuración local, ejecutar sobre
+una instalación descartable de las primeras 24 migraciones y luego sobre otra con 25,
+sin modificar el historial aplicado de un entorno compartido. También se pueden contrastar
+las tres políticas SELECT anteriores dentro de una transacción local que termina en
+ROLLBACK, como en la medición de esta revisión. [Resultados y mutaciones](reviews/2026-10-30-optimizacion-rls.md).
 
 ### Verificación local sin Docker
 
