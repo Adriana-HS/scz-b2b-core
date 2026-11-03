@@ -4,13 +4,16 @@ import { Brand } from "@/components/auth-frame";
 import { LogoutForm } from "@/components/auth-forms";
 import { selectOrganization } from "./actions";
 import { ROLE_LABELS, selectMembership } from "@/lib/auth-policy";
+import { readConfig } from "@/lib/config";
+import { organizationCookieName } from "@/lib/security";
 import { dashboardSession, loadSession } from "@/lib/session";
 
 export default async function HomePage() {
   const session = dashboardSession(await loadSession());
+  const cookieName = organizationCookieName(readConfig(process.env).origin);
   const membership = selectMembership(
     session.context,
-    (await cookies()).get("scz-org")?.value,
+    (await cookies()).get(cookieName)?.value,
   )!;
   const verified = session.context.aal === "aal2";
   return (
