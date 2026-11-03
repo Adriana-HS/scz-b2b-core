@@ -52,7 +52,7 @@ DECLARE r record;
 BEGIN
     FOR r IN SELECT n.nspname,c.relname FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        WHERE c.relkind='r' AND (
+        WHERE c.relkind IN ('r','p') AND (
             (n.nspname IN ('public','private') AND EXISTS (
                 SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid
                   AND a.attname='organization_id' AND a.attnum>0 AND NOT a.attisdropped))
