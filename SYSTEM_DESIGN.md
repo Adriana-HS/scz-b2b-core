@@ -9,7 +9,7 @@
 | Mercado inicial | Santa Cruz de la Sierra, Bolivia |
 | Versión | **2.2** (15-oct-2026) — reemplaza a la v1.0 |
 | Estado | Propuesta para revisión (ver `docs/reviews/2026-10-15-revision-system-design-v1.md`) |
-| Decisiones | `docs/adr/` (ADR-0001 … ADR-0020) |
+| Decisiones | `docs/adr/` (ADR-0001 … ADR-0022) |
 | Marco legal y negocio | `docs/legal/marco-legal-y-modelo-de-negocio.md` |
 | Requisitos | `docs/requirements/SRS.md` (RF-xx) · arquitectura y UML en `docs/architecture/` |
 | Esquema ejecutable | `supabase/migrations/` (20 migraciones) — **fuente única de verdad del modelo de datos** |
@@ -120,6 +120,7 @@ El detalle (contexto, alternativas, consecuencias y verificación) está en `doc
 | [0020](docs/adr/0020-busqueda-con-sinonimos-sin-embeddings.md) | **Búsqueda con sinónimos por rubro, sin embeddings por ahora** (decisión de AHS): `search_synonyms` expande la consulta de texto; no se encolan `EMBED_ITEM`; el recuperador vectorial queda inactivo | Nuevo (#23) |
 | [0016](docs/adr/0016-mfa-mixto-para-precios-del-catalogo.md) | **Regla mixta de MFA para precios:** cambios dentro del umbral sin MFA; precio 0, cambio de moneda o variación mayor al umbral del negocio, solo OWNER/ADMIN con aal2; el backend no cambia precios | Nuevo (riesgo residual de SEC-01, #50) |
 | [0021](docs/adr/0021-gobernanza-colaboradora-unica-github-free.md) | **GitHub Free privado y colaboradora única:** PR, CI y revisión final de AHS; sin aprobación ajena obligatoria y sin afirmar protección remota de `main` | Restricción operativa confirmada por AHS el 30-oct-2026 |
+| [0022](docs/adr/0022-dashboard-ssr-sesion-y-mfa.md) | **Dashboard SSR:** cookies HttpOnly y JWT original; sesión viva y MFA de OWNER/ADMIN también en RLS; bootstrap mínimo de membresías propias | Extiende ADR-0002/0011 y el requisito de acceso de RF-40 |
 
 ---
 
@@ -370,7 +371,7 @@ Tablas internas (esquema `private`, **no expuesto** por la API REST): `inbound_e
 4. **Nada financiero se borra:** `ON DELETE RESTRICT`, sin privilegio `DELETE` para los roles de runtime, `payments`/`exchange_rates`/`audit_log` *append-only* por trigger.
 5. **Columnas derivadas por el motor:** `line_total_bs` (generada), `total_bs` y `deposit_required_bs` (trigger), `search_text` y `sku_normalized` (generadas).
 6. **Configuración por tenant validada:** `organizations.config` es JSONB, pero el backend la valida contra un esquema Pydantic versionado (`config_schema_version`) antes de guardarla.
-7. **RLS por comando (#112):** cuentas, recursos y horarios tienen una sola política SELECT para miembros; las escrituras administrativas se autorizan por INSERT/UPDATE/DELETE. Se conservan rol, tenant y MFA de las políticas anteriores. La consulta del JWT usa un subquery no correlacionado; ya existía InitPlan antes de normalizar la expresión. [Evidencia y mediciones](docs/reviews/2026-10-30-optimizacion-rls.md).
+7. **RLS por comando (#112):** cuentas, recursos y horarios tienen una sola política SELECT para miembros; las escrituras administrativas se autorizan por INSERT/UPDATE/DELETE. Se conservan sus permisos por rol/tenant. #38 añade como requisito previo la sesión vigente y MFA de acceso (ADR-0022), sin ampliar las capacidades administrativas. La consulta del JWT usa un subquery no correlacionado; ya existía InitPlan antes de normalizar la expresión. [Evidencia y mediciones](docs/reviews/2026-10-30-optimizacion-rls.md).
 
 ### 5.3 Invariantes garantizadas por el motor
 
@@ -400,6 +401,8 @@ Tablas internas (esquema `private`, **no expuesto** por la API REST): `inbound_e
 | I-22 | Un cambio de precio sensible (precio 0, cambio de moneda o variación mayor a `price_change_mfa_threshold_pct`, 30 % por defecto) requiere OWNER/ADMIN con aal2; el backend nunca cambia precios; cada cambio aplicado avisa al dueño | `trg_catalog_price_guard` + `trg_catalog_price_alert` (ADR-0016) | 11-#1…#20 |
 | I-23 | Ningún `numeric` público actual admite NaN ni infinitos; aprobar rechaza también exceso de precisión antes de convertir el importe | `finite_<columna>` con `private.numeric_is_finite`, validación de la RPC (migración 23) | pgTAP 21 y HTTP `test_importes_hostiles_sin_efectos` |
 | I-24 | Las RPC de revisión de pagos no aceptan una sesión revocada, ajena o de un usuario eliminado/suspendido, aunque su JWT no haya vencido | `private.require_human_session` comprueba `auth.sessions`/`auth.users` (migraciones 23/24) | pgTAP 21/22 y HTTP `test_sesion_revocada_y_usuario_suspendido` |
+
+| I-25 | Datos de negocio y Storage bajo `authenticated` exigen sesión vigente y MFA cuando corresponde; el contexto previo a MFA solo devuelve membresías propias activas | `dashboard_session` restrictiva + bootstrap mínimo (migración 26, ADR-0022) | pgTAP 24/25 y E2E de Auth local real |
 
 **Prueba de concurrencia (ejecutada):** 4 sesiones simultáneas pidieron 2 unidades de un ítem con stock 3; una obtuvo `COT-2026-000001` y tres recibieron `OUT_OF_STOCK`. Otras 4 sesiones pidieron el mismo horario; una obtuvo `CITA-2026-000001` y tres recibieron `SLOT_TAKEN`.
 
@@ -565,8 +568,8 @@ Cada rubro es un paquete `app/verticals/<rubro>/` que implementa `VerticalPolicy
 
 ### 8.2 Identidad y acceso
 
-* **Dashboard:** Supabase Auth, MFA TOTP obligatorio para `OWNER`/`ADMIN`. Roles: `OWNER` (todo), `ADMIN` (todo excepto membresías), `STAFF` (catálogo, con cambios de precio dentro del umbral del negocio, conversaciones, agenda, rechazar evidencias y cancelar órdenes antes del pago; sin reembolsos ni cancelaciones de órdenes pagadas o en revisión), `AUDITOR` (solo lectura).
-* **API humana de pagos (#34):** JWT original verificado por PostgREST; nunca un JWT construido por el backend. Las RPC comprueban `session_id`, titular, vigencia y estado del usuario en Auth, además de membresía/RLS y MFA al aprobar. Sin parámetros externos de tenant, actor o nivel MFA; respuesta exitosa con `Cache-Control: no-store`. La comprobación de revocación se limita a estas RPC, no se atribuye a toda la Data API. Contrato en [API_REVISION_PAGOS.md](docs/API_REVISION_PAGOS.md).
+* **Dashboard:** Supabase Auth, MFA TOTP obligatorio para `OWNER`/`ADMIN`. Cliente solo servidor por petición, cookies HttpOnly/Secure en HTTPS, CSP con nonce, POST con Origin exacto y páginas dinámicas sin caché compartida. La BD exige completar MFA antes del acceso operativo si existe un rol alto activo o un factor verificado; antes solo permite `dashboard_context()` con roles y nombres de negocios propios activos. La selección de negocio no autoriza por sí misma. Ver [ADR-0022](docs/adr/0022-dashboard-ssr-sesion-y-mfa.md) y [ejecución del panel](frontend/README.md). Roles: `OWNER` (todo), `ADMIN` (todo excepto membresías), `STAFF` (catálogo, con cambios de precio dentro del umbral del negocio, conversaciones, agenda, rechazar evidencias y cancelar órdenes antes del pago; sin reembolsos ni cancelaciones de órdenes pagadas o en revisión), `AUDITOR` (solo lectura).
+* **API humana de pagos (#34):** JWT original verificado por PostgREST; nunca un JWT construido por el backend. Las RPC comprueban `session_id`, titular, vigencia y estado del usuario en Auth, además de membresía/RLS y MFA al aprobar. Sin parámetros externos de tenant, actor o nivel MFA; respuesta exitosa con `Cache-Control: no-store`. La migración 26 extiende la comprobación de sesión vigente a las tablas de negocio y Storage para `authenticated` mediante una política restrictiva; las RPC DEFINER humanas la aplican explícitamente (ADR-0022). Contrato en [API_REVISION_PAGOS.md](docs/API_REVISION_PAGOS.md).
 * **Backend:** rol `app_backend` (LOGIN, sin BYPASSRLS, sin `DELETE`). Cada unidad de trabajo abre una transacción y ejecuta `SET LOCAL app.current_org_id` y `SET LOCAL app.actor` (`BOT` o `SYSTEM`; si falta, la BD asume `BOT`). El *repository* no expone ninguna forma de consultar sin tenant. En el MVP no tiene INSERT en `payments` (ADR-0014) y en `payment_evidence` solo actualiza el estado y los resultados de OCR/reglas, nunca `reviewed_by`, `reviewed_at` ni `review_note`.
 * **Webhook → tenant:** `metadata.phone_number_id` → `private.resolve_whatsapp_channel()` (única función que lee antes de fijar el tenant). Si el número no se conoce, se responde 200 y se registra el evento. No se responde 4xx, porque Meta reintentaría.
 
@@ -589,7 +592,7 @@ Rotación trimestral de secretos (inmediata ante sospecha), registro de accesos 
 
 ### 8.6 Dependencias y cadena de suministro
 
-La CI actual del backend ejecuta `pip-audit`, `gitleaks` y Ruff con reglas de seguridad `S` (derivadas de Bandit); Dependabot propone actualizaciones. Semgrep, el análisis del futuro frontend y la construcción de imágenes forman parte de la estrategia pendiente, no de los checks ya implementados. Dependencias fijadas con `uv.lock`; actions por SHA y herramientas/imágenes de verificación por checksum o digest. Las dependencias afectadas por avisos se actualizan y se vuelve a auditar, sin ignorar el aviso para conseguir una CI verde.
+La CI del backend ejecuta `pip-audit`, `gitleaks` y Ruff con reglas de seguridad `S` (derivadas de Bandit). El dashboard (#38) añade `npm audit` incluyendo desarrollo, ESLint, TypeScript estricto y pruebas de Auth/TOTP reales locales; Dependabot propone actualizaciones para ambos. Semgrep y la construcción de imágenes siguen pendientes. Dependencias fijadas con `uv.lock` y `frontend/package-lock.json`, instalación npm sin scripts de terceros; actions por SHA y herramientas/imágenes de verificación por checksum o digest. Las dependencias afectadas por avisos se actualizan y se vuelve a auditar, sin ignorar el aviso para conseguir una CI verde.
 
 **GitHub Actions:**
 * Cada action se fija por el **SHA completo del commit**, con la versión en un comentario (`actions/checkout@<sha> # v7.0.1`). Una etiqueta como `@v7` puede moverse a otro código; así fue el ataque a `tj-actions` (2025). `scripts/ci/check_repo.py` rechaza cualquier `uses:` sin SHA o sin comentario, y Dependabot actualiza ambos juntos.
@@ -726,7 +729,7 @@ scz-b2b-core/
 ├── .agents/skills/               # skills del proyecto (formato SKILL.md, fuente única)
 ├── .claude/skills/               # puentes para Claude Code (mismo frontmatter, remiten a .agents/)
 ├── docs/
-│   ├── adr/                      # ADR-0001 … ADR-0020 (formato MADR)
+│   ├── adr/                      # ADR-0001 … ADR-0022 (formato MADR)
 │   ├── architecture/             # estilo, SOLID, patrones, UML
 │   ├── legal/                    # marco legal y modelo de negocio (sin documentos firmados)
 │   ├── requirements/SRS.md       # requisitos RF-xx (ISO/IEC/IEEE 29148)

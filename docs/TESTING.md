@@ -9,12 +9,13 @@ supabase test db
 
 En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP, lint y `check_repo.py`. Requiere Docker Desktop. Si la Supabase CLI no está instalada, usa `npx supabase@<versión de la CI>` (requiere Node.js). También evita un fallo de la CLI 2.120.0 en Windows con la carpeta temporal (`makeTempDirectoryScoped NotFound`) usando `%LOCALAPPDATA%\scz-b2b-core-tmp`.
 
-### Qué corre la CI (`.github/workflows/ci.yml`)
+### Qué corre la CI (`.github/workflows/ci.yml`, `frontend.yml` y `resiliencia.yml`)
 
 | Job | Qué verifica | Exigido antes de fusionar |
 | :--- | :--- | :---: |
-| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 603 pruebas pgTAP | Sí |
+| `database` | Migraciones y seeds sobre la imagen oficial de Supabase y las 642 pruebas pgTAP | Sí |
 | `database` → lint | `supabase db lint --fail-on error` (plpgsql_check) sobre las funciones | Sí (el primer reporte, del 16-oct-2026, salió sin errores) |
+| `frontend` (`frontend.yml`) | npm ci sin scripts, audit, lint/formato/tipos, Vitest con cobertura, build y Playwright con Auth/TOTP/PostgREST reales locales y axe | Sí |
 | `backend` | `ruff`, `mypy --strict`, `import-linter`, `pytest` (cobertura ≥ 85 %) y `pip-audit` sobre `backend/` (ver abajo) | Sí |
 | `alerts` | `promtool check rules` y `promtool test rules` sobre `ops/alerts/` (imagen oficial de Prometheus fijada por digest): sintaxis y disparo de cada alerta con series sintéticas | Sí |
 | `repo` | `scripts/ci/check_repo.py`: backlog coherente, enlaces de Markdown, numeración de ADRs, nombres de migraciones, puentes de skills y **actions fijadas por SHA** | Sí |
@@ -36,10 +37,10 @@ Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para 
 | `05_schema_lint.test.sql` | Guardas de regresión: FK con índice, RLS en todas las tablas, `search_path` en SECURITY DEFINER, vistas con `security_invoker`, `anon` sin privilegios | 5 |
 | `06_payment_mfa.test.sql` | SEC-01: MFA incondicional para aprobar pagos, editar la organización, cambiar membresías y cargar TC; el interruptor `require_mfa_for_payments` ya no existe | 11 |
 | `07_stock_lifecycle.test.sql` | Reservas de stock (ADR-0015): una orden en revisión con `valid_until` vencido sigue bloqueando; cancelar libera; cancelar o reembolsar una confirmada devuelve el stock; seña 0 compromete; `STOCK_CONFLICT` sin efectos parciales | 19 |
-| `08_actor_roles.test.sql` | SEC-02: actor por defecto `BOT` (el backend nunca es `HUMAN`), sin pagos bancarios en el MVP, transiciones humanas por rol (STAFF solo cancela antes del pago; el resto OWNER/ADMIN con MFA), FSM de evidencias y datos congelados | 40 |
+| `08_actor_roles.test.sql` | SEC-02: actor por defecto `BOT` (el backend nunca es `HUMAN`), sin pagos bancarios en el MVP, transiciones humanas por rol (STAFF solo cancela antes del pago; el resto OWNER/ADMIN con MFA), FSM de evidencias y datos congelados; OWNER sin MFA no modifica filas | 43 |
 | `09_paid_order_exit.test.sql` | Orden con pagos registrados (#57): `BOT`, `SYSTEM`, STAFF y OWNER sin MFA no la cancelan; el vencimiento la omite sin frenar al resto; OWNER/ADMIN con MFA la cancela y queda auditado | 18 |
 | `10_expire_skips_paid.test.sql` | Seguimiento de #57: el `WHERE` de `expire_stale_orders` excluye `amount_paid_bs > 0`; con el trigger desactivado el job igual deja viva la orden pagada (y su reserva); el trigger sigue omitiendo un `UPDATE` directo a `EXPIRED` | 9 |
-| `11_catalog_price_mfa.test.sql` | #50 (ADR-0016): STAFF cambia precios dentro del umbral sin MFA; precio 0, cambio de moneda o variación mayor al umbral exigen OWNER/ADMIN con aal2; umbral por negocio; el backend no cambia precios; aviso al dueño y bitácora | 20 |
+| `11_catalog_price_mfa.test.sql` | #50 (ADR-0016): STAFF cambia precios dentro del umbral sin MFA; precio 0, cambio de moneda o variación mayor al umbral exigen OWNER/ADMIN con aal2; umbral por negocio; el backend no cambia precios; aviso al dueño y bitácora | 21 |
 | `12_worker_queue.test.sql` | #17: reclamo solo de los tipos pedidos y uno por conversación; *fencing* en `finish_job` (otro worker no cierra el trabajo; el cierre tardío del que perdió el *lease* se ignora); backoff, error truncado y DEAD informado; *reaper* con conteos; firmas viejas eliminadas; privilegios | 20 |
 | `13_outbox.test.sql` | #18: `idempotency_key` única; fuera de la ventana de 24 h solo plantillas, y estas con opt-in y sin baja; estado `SENDING`; FK compuesta del número de la conversación; aislamiento | 14 |
 | `14_consent.test.sql` | #13: `record_consent` deja estado y evidencia; las plantillas por categoría (el opt-in de utilidad no habilita marketing; sin categoría no sale); la baja prevalece y un opt-in explícito la levanta; evidencia append-only y aislada | 17 |
@@ -52,7 +53,9 @@ Para reproducir localmente lo de CI, usar una BD de pruebas recién creada para 
 | `21_human_payment_review.test.sql` | #34: NaN sin efectos, finitud en todo numeric público actual, backend sin aprobación, sesión revocada | 8 |
 | `22_payment_review_api.test.sql` | #34: proyección privada, permisos, importes exactos, cursor, aislamiento, AUDITOR/STAFF y revocación | 16 |
 | `23_rls_policy_equivalence.test.sql` | #112: roles/aal1/aal2, membresías mixtas en dos tenants, CRUD administrativo, MFA, autor del TC, rol propio, anon/backend y lectura sin rama duplicada | 246 |
-| **Total** | | **603** |
+| `24_dashboard_context.test.sql` | #38: contexto mínimo, roles propios, baja/inactividad, sesión vigente y suspensión | 20 |
+| `25_dashboard_mfa_boundary.test.sql` | #38: MFA en API directa y Storage, factores voluntarios, RPC DEFINER, cobertura estructural y backend intacto | 15 |
+| **Total** | | **642** |
 
 `_fixtures.psql` crea dos tenants, usuarios y sesiones Auth sintéticos, y helpers (`tests.as_user`, `tests.as_backend`, `tests.as_anon`). Cada archivo corre dentro de `BEGIN … ROLLBACK`.
 
@@ -306,3 +309,23 @@ Dependabot propone actualizaciones semanales de `backend/uv.lock` y de las GitHu
 ## Frontend
 
 Ver la estrategia en `SYSTEM_DESIGN.md` §13.1 (unitarias, propiedades, contrato, integración, seguridad, carga, caos, evals).
+
+
+## Dashboard, sesión y MFA (#38)
+
+Ver comandos y variables en [frontend/README.md](../frontend/README.md). `npm run test:e2e`
+prepara un stack Docker exclusivamente sintético (`scz-dashboard-38`, API 55441/BD 55442),
+reproduce las 26 migraciones y usa GoTrue/PostgREST reales. No requiere Meta, IA ni claves
+reales. La clave privilegiada efímera solo crea usuarios de prueba en Auth, nunca opera
+sobre datos de negocio en runtime. Los fixtures SQL usan psql local.
+
+Las pruebas unitarias miden `frontend/lib/**/*.ts`, `proxy.ts` y `app/actions.ts` (umbral de líneas 90 %,
+ramas 85 %); esa cifra no representa cobertura de componentes TSX.
+Los flujos de login/MFA/logout, membresías, revocación, cookies y accesibilidad se verifican
+además en navegador sobre el build de producción. La suite del panel no sustituye los
+cinco flujos operativos completos de #43 ni las pruebas de carga del futuro dashboard.
+
+CI usa Chromium fijado por Playwright, canal `chromium` con headless moderno. Si el binario
+Chromium no inicia en Windows, `SCZ_E2E_CHANNEL=msedge` permite verificar localmente con Edge
+instalado y perfil efímero aislado; informar ese navegador por separado, sin atribuirle el
+resultado de Chromium/CI. No modificar el perfil del navegador de uso personal.

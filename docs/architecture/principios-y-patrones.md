@@ -16,7 +16,7 @@ SCZ-B2B-Core es un **monolito modular** con **arquitectura hexagonal** (puertos 
 | Estilo de código | Hexagonal + Clean Architecture | El dominio no depende de Meta, del LLM, del banco ni de la BD; cada integración se puede cambiar (ADR-0001) |
 | Comunicación interna | Asíncrona por cola durable + outbox | Ack ≤ 250 ms, reintentos, orden por conversación (ADR-0005) |
 | Datos | PostgreSQL compartido, RLS por tenant, invariantes en el motor | Aislamiento y exactitud garantizados por el motor, no por la disciplina del código (ADR-0002, 0004, 0007) |
-| Dashboard | Cliente-servidor (Next.js) con lectura directa vía RLS y comandos sensibles por RPC o API | Separación de lecturas y comandos (CQRS ligero) |
+| Dashboard | Next.js SSR: servidor por petición, JWT original del usuario hacia PostgREST/RLS, comandos sensibles por RPC | Presentación separada; cookies HttpOnly, requisito de sesión/MFA en BD y bootstrap mínimo (ADR-0022). No duplica el dominio ni usa service role |
 | Integraciones | Capa anticorrupción por proveedor | Los modelos de Meta, de los bancos y del SIAT no contaminan el dominio |
 
 ### 1.1 Capas y regla de dependencias

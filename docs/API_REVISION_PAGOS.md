@@ -7,23 +7,28 @@ FastAPI, servicio de runtime ni una nueva decisión de arquitectura.
 
 ## Identidad y permisos
 
-El futuro dashboard (#38) utilizará `supabase-js` con la URL del proyecto y su clave pública
-publishable (o anon heredada) en la configuración pública del frontend. El encabezado
-`Authorization: Bearer <access_token>` lleva el JWT original de la sesión Supabase Auth;
-la clave pública no reemplaza esa identidad. Nunca colocar service role, contraseña de BD
-ni secreto de firma JWT en el frontend. Estas pruebas locales no necesitan claves reales.
+El dashboard (#38) usa `supabase-js` **solo en el servidor Next.js**, con URL y clave
+publishable (o anon heredada) en su configuración de servidor. Las cookies de sesión son
+HttpOnly; el encabezado `Authorization: Bearer <access_token>` lleva el JWT original de
+Supabase Auth. Nunca colocar service role, contraseña de BD ni secreto de firma en el
+runtime del panel. Ver [ADR-0022](adr/0022-dashboard-ssr-sesion-y-mfa.md).
 
 PostgREST verifica firma y caducidad. Las cuatro RPC comprueban que `session_id` pertenece
 a `auth.uid()`, que existe en `auth.sessions`, no superó `not_after` y el usuario no está
 eliminado ni suspendido. Rechazan sesión anónima y rol distinto de `authenticated`.
 Así, revocar la sesión impide una revisión posterior sin esperar al vencimiento del JWT.
-La comprobación se limita a estas RPC; no modifica la política general de sesiones Auth.
+Desde #38 la política restrictiva `dashboard_session` extiende ese control a las tablas
+de negocio y Storage para `authenticated`; las RPC DEFINER humanas lo comprueban explícitamente.
 
 | Operación | Permiso mínimo |
 | :--- | :--- |
-| Listar y ver detalle | Miembro del negocio, incluido AUDITOR, con sesión vigente |
+| Listar y ver detalle | Miembro del negocio, incluido AUDITOR, con acceso completo (sesión vigente y MFA cuando corresponde) |
 | Aprobar | OWNER/ADMIN del negocio, sesión vigente y JWT `aal2` siempre |
-| Rechazar | OWNER/ADMIN/STAFF del negocio, sesión vigente; no exige `aal2` porque no mueve dinero |
+| Rechazar | OWNER/ADMIN/STAFF del negocio con acceso completo; STAFF sin factor configurado conserva `aal1` |
+
+OWNER/ADMIN de algún negocio activo requieren `aal2` desde el inicio del panel; también
+STAFF/AUDITOR que hayan activado un factor verificado. Esta condición de acceso no cambia
+qué roles pueden aprobar o rechazar. Una llamada directa con primer factor no la evita.
 
 Tenant y permisos salen de membresías/RLS. No se aceptan `organization_id`, `actor`, `aal`
 ni un usuario desde el cuerpo para elevar privilegios. Un usuario que pertenece a varios

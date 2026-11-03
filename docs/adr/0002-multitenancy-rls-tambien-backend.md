@@ -19,6 +19,8 @@ La v1 promete que "ninguna organización puede leer ni modificar registros de ot
 5. Las tablas internas viven en el esquema `private`, que no se expone por la API REST.
 6. La única lectura previa al tenant es `private.resolve_whatsapp_channel(phone_number_id)` (SECURITY DEFINER, `search_path` fijo).
 
+> Extensión de acceso (#38): [ADR-0022](0022-dashboard-ssr-sesion-y-mfa.md) exige sesión viva y MFA para OWNER/ADMIN antes de datos operativos y documenta la excepción mínima de bootstrap humano. No modifica la ruta del backend.
+
 ## Alternativas consideradas
 | Alternativa | A favor | En contra |
 | :--- | :--- | :--- |

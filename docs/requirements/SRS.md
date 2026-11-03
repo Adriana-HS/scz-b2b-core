@@ -77,7 +77,7 @@ Cliente/Paciente, Dueño/Admin (OWNER, ADMIN), Personal (STAFF), Auditor (AUDITO
 
 | ID | Requisito | Prior. | Criterio de aceptación |
 | :--- | :--- | :--- | :--- |
-| RF-40 | Inicio de sesión con MFA para OWNER/ADMIN; roles OWNER, ADMIN, STAFF, AUDITOR | M | pgTAP 01 |
+| RF-40 | Inicio de sesión con MFA para OWNER/ADMIN; roles OWNER, ADMIN, STAFF, AUDITOR | M | pgTAP 24/25 y E2E Auth real local |
 | RF-41 | Bandeja de conversaciones con la opción de tomar y devolver al bot | M | Prueba E2E |
 | RF-42 | Panel del día: ventas, citas, pagos pendientes, TC vigente, costo de IA y de mensajes | S | Prueba E2E |
 | RF-43 | Bitácora de auditoría consultable por OWNER y AUDITOR | S | Toda acción financiera aparece con actor y antes/después |

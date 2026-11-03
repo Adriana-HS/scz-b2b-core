@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Dashboard y MFA (#38)
+- Base Next.js App Router/Tailwind con login, alta/challenge TOTP, logout de sesión actual y rol por negocio. Sesión solo en servidor con cookies HttpOnly/Secure, CSP nonce, Origin exacto en POST y páginas dinámicas sin caché compartida.
+- Migración 26: sesión vigente y MFA para OWNER/ADMIN o cuentas con factor verificado también en RLS y Storage. Bootstrap mínimo de membresías propias antes de MFA; la RPC de rechazo respeta el requisito de acceso. Se conservan permisos por rol/tenant, UoW, FSM y cálculos monetarios de BD. [ADR-0022](docs/adr/0022-dashboard-ssr-sesion-y-mfa.md).
+- Verificación local: 642 pgTAP, 845 backend aprobadas (2 evals reales omitidas), cobertura backend 96,42 %; 56 unitarias frontend con cobertura de líneas 100 % en lógica de servidor/Proxy y 9 E2E con Auth/TOTP reales locales. Se añade CI de Chromium, npm audit y Dependabot para el panel. [Revisión, evidencia y límites](docs/reviews/2026-10-31-dashboard-mfa.md).
+- Sin despliegue ni cambios cloud. Siguen pendientes recuperación MFA/operación antes del piloto (#44), staging (#11), visor de evidencias (#40), media/calibración (#31/#33), Meta y evals reales. La capacidad concurrente del dashboard todavía no está medida.
+
 ### Rendimiento RLS (#112)
 - Las escrituras administrativas de cuentas, recursos y horarios se separan por comando; SELECT conserva solo la política de miembros. Misma autorización por tenant/rol/MFA, sin cambios de grants, backend, funciones ni datos.
 - Seis avisos `auth_rls_initplan` resultaron falsos positivos: el valor MFA ya estaba en un InitPlan. Se normaliza la expresión para que el analizador la reconozca; no se atribuye a ello una mejora de tiempo. Advisors local pasa de nueve advertencias a cero.

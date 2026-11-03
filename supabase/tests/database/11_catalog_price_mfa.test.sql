@@ -6,7 +6,7 @@
 -- ============================================================================
 BEGIN;
 \ir _fixtures.psql
-SELECT plan(20);
+SELECT plan(21);
 
 -- Ítem de prueba: AMORT-77, 480,00 Bs (fixture)
 -- --- STAFF sin MFA: cambios normales sí, sensibles no ----------------------------
@@ -40,10 +40,12 @@ SELECT tests.reset();
 
 -- --- OWNER: los cambios sensibles exigen MFA --------------------------------------
 SELECT tests.as_user('a1000000-0000-4000-8000-000000000001', 'aal1');   -- OWNER sin MFA
-SELECT throws_ok($$ UPDATE public.catalog_items SET list_price = 750.00
-                    WHERE id = 'ca000000-0000-4000-8000-000000000003' $$,
-    '42501', NULL, 'OWNER sin MFA no hace un cambio sensible');
+SELECT lives_ok($$ UPDATE public.catalog_items SET list_price=750.00
+    WHERE id='ca000000-0000-4000-8000-000000000003' $$,
+    'RLS oculta las filas al OWNER sin MFA');
 SELECT tests.reset();
+SELECT is((SELECT list_price FROM public.catalog_items WHERE id='ca000000-0000-4000-8000-000000000003'),
+    500.00::numeric, 'OWNER sin MFA no cambió el precio');
 SELECT tests.as_user('a1000000-0000-4000-8000-000000000001', 'aal2');   -- OWNER con MFA
 SELECT lives_ok($$ UPDATE public.catalog_items SET list_price = 750.00
                    WHERE id = 'ca000000-0000-4000-8000-000000000003' $$,

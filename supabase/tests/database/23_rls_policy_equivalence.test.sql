@@ -1,10 +1,13 @@
--- #112: misma autorización antes/después de separar políticas ALL por comando.
+-- #112/#38: permisos por rol tras completar el requisito de acceso (sesión + MFA).
 BEGIN;
 \ir _fixtures.psql
 SELECT no_plan();
 INSERT INTO auth.users(id,email) VALUES
  ('a1000000-0000-4000-8000-000000000004','admin.a@example.test'),
  ('a1000000-0000-4000-8000-000000000009','sin.membresia@example.test');
+INSERT INTO auth.sessions(id,user_id,created_at,updated_at)
+SELECT id,id,now(),now() FROM auth.users WHERE id IN
+ ('a1000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000009');
 INSERT INTO public.organization_members(organization_id,user_id,role) VALUES
  ('a0000000-0000-4000-8000-000000000000','a1000000-0000-4000-8000-000000000004','ADMIN'),
  -- Puede leer ambos negocios, pero ser OWNER de A no le da administración de B.
@@ -49,8 +52,8 @@ BEGIN
         UNION ALL SELECT 'NONE','a1000000-0000-4000-8000-000000000009'::uuid,'aal2'
     LOOP
         PERFORM tests.as_user(r.uid,r.aal);
-        v_member:=r.role IN('OWNER','ADMIN','STAFF','AUDITOR');
-        v_admin:=r.role IN('OWNER','ADMIN');
+        v_member:=r.role IN('STAFF','AUDITOR') OR (r.role IN('OWNER','ADMIN') AND r.aal='aal2');
+        v_admin:=r.role IN('OWNER','ADMIN') AND r.aal='aal2';
         v_sensitive:=v_admin AND r.aal='aal2';
         v_owner:=r.role='OWNER' AND r.aal='aal2';
         v_label:=r.role||'/'||r.aal||': ';
@@ -75,10 +78,10 @@ BEGIN
 
         RETURN NEXT extensions.is(tests.probe_write(format(
             'INSERT INTO public.resources(organization_id,name) VALUES(%L,''Recurso Sintético Nuevo'')',v_org)),
-            CASE WHEN v_admin THEN '1' ELSE '42501' END,v_label||'alta de recurso conserva regla sin MFA');
+            CASE WHEN v_admin THEN '1' ELSE '42501' END,v_label||'alta de recurso requiere acceso completo');
         RETURN NEXT extensions.is(tests.probe_write(format(
             'INSERT INTO public.business_hours(organization_id,resource_id,weekday,opens_at,closes_at) VALUES(%L,''ea000000-0000-4000-8000-000000000001'',1,''08:00'',''18:00'')',v_org)),
-            CASE WHEN v_admin THEN '1' ELSE '42501' END,v_label||'alta de horario conserva regla sin MFA');
+            CASE WHEN v_admin THEN '1' ELSE '42501' END,v_label||'alta de horario requiere acceso completo');
         FOREACH t IN ARRAY ARRAY['resources','business_hours'] LOOP
             RETURN NEXT extensions.is(tests.probe_write(format(
                 'UPDATE public.%I SET organization_id=organization_id WHERE organization_id=%L',t,v_org)),
@@ -149,7 +152,7 @@ SELECT tests.reset();
 
 -- Regresión de estructura: la lectura no evalúa una segunda rama de administración.
 SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='public' AND tablename=t
-              AND roles @> ARRAY['authenticated'::name] AND cmd IN('SELECT','ALL')),1,
+              AND roles @> ARRAY['authenticated'::name] AND cmd IN('SELECT','ALL') AND permissive='PERMISSIVE'),1,
           t||': una sola política permisiva de lectura para authenticated')
 FROM unnest(ARRAY['bank_accounts','resources','business_hours']) t;
 SELECT * FROM finish();

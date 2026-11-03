@@ -1,0 +1,44 @@
+# Entorno LOCAL descartable de #38. No copiar esta configuración a la nube.
+project_id = "scz-dashboard-38"
+[api]
+enabled = true
+port = 55441
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+[db]
+port = 55442
+shadow_port = 55440
+major_version = 17
+[db.seed]
+enabled = true
+sql_paths = ["./seed/*.sql"]
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3100"
+enable_signup = false
+enable_anonymous_sign_ins = false
+# Mantiene el proveedor email activo; el registro público lo deshabilita auth.enable_signup.
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+# Solo pruebas locales: permite probar muchos usuarios sin agotar el límite por IP.
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+token_verifications = 1000
+[studio]
+enabled = false
+[realtime]
+enabled = false
+[storage]
+enabled = true
+[analytics]
+enabled = false
+[edge_runtime]
+enabled = false
+[local_smtp]
+enabled = true
+port = 55443
