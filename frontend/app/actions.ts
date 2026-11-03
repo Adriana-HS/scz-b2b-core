@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import { accessState } from "@/lib/auth-policy";
 import { totpQr } from "@/lib/mfa-enrollment";
 import { readConfig } from "@/lib/config";
-import { cookieWriteOptions, sessionCookieOptions } from "@/lib/security";
+import {
+  cookieWriteOptions,
+  organizationCookieName,
+  sessionCookieOptions,
+} from "@/lib/security";
 import { dashboardSession, readSession, signed } from "@/lib/session";
 import { createClient } from "@/lib/supabase-server";
 
@@ -154,6 +158,7 @@ export async function signOut(
     return { error: UNAVAILABLE };
   const config = readConfig(process.env);
   const base = sessionCookieOptions(config.origin).name;
+  const organization = organizationCookieName(config.origin);
   const jar = await cookies();
   for (const cookie of jar.getAll()) {
     if (
@@ -161,7 +166,7 @@ export async function signOut(
       cookie.name.startsWith(`${base}.`) ||
       cookie.name === `${base}-code-verifier` ||
       cookie.name === `${base}-user` ||
-      cookie.name === "scz-org"
+      cookie.name === organization
     ) {
       jar.set(cookie.name, "", cookieWriteOptions(config.origin, ""));
     }
@@ -176,7 +181,11 @@ export async function selectOrganization(form: FormData): Promise<void> {
   const id = field(form, "organizationId");
   if (user.context.memberships.some((m) => m.organization_id === id)) {
     const config = readConfig(process.env);
-    (await cookies()).set("scz-org", id, cookieWriteOptions(config.origin, id));
+    (await cookies()).set(
+      organizationCookieName(config.origin),
+      id,
+      cookieWriteOptions(config.origin, id),
+    );
   }
   redirect("/");
 }
