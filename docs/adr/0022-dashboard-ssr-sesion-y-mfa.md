@@ -72,7 +72,15 @@ Exponer antes de MFA únicamente un contexto mínimo de las propias membresías 
 * (−) Recuperación/pérdida del autenticador requiere un procedimiento operativo verificado
   antes del piloto (#44); no se ofrece un bypass de MFA ni una recuperación improvisada.
 * (−) Futuras tablas de negocio deben incorporar también la política restrictiva; la
-  prueba de estructura lo exige. Futuras RPC DEFINER humanas deben aplicar el requisito.
+  prueba de estructura lo exige, también para tablas particionadas (`relkind 'p'`).
+  Futuras RPC DEFINER humanas deben aplicar el requisito.
+* (−) **Abierto, antes del piloto:** Supabase Auth limita los intentos por IP y, en esta
+  frontera SSR, todas las llamadas salen de la IP del servidor del panel. El cupo compartido
+  es de 150 logins/renovaciones cada 5 min y 15 verificaciones MFA por minuto: un atacante
+  puede agotarlo para todos los negocios, y el límite no distingue al atacante. Reenviar la
+  IP real (`Sb-Forwarded-For`) exige una clave secreta en el servidor del panel, lo que
+  contradice esta decisión. La alternativa es limitar en el borde del despliegue (#11).
+  Requiere decisión de la dueña y un ADR nuevo; no se despliega el panel sin resolverlo.
 * (−) No se habilita Realtime Auth en navegador en esta entrega. Si una pantalla futura
   lo necesita, se revisará esta frontera con un ADR y su modelo de amenazas.
 

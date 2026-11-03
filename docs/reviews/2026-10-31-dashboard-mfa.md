@@ -29,6 +29,23 @@ no se convierte en OWNER de B al seleccionar otro negocio.
 No se identificaron hallazgos altos/críticos pendientes dentro de este diff revisado.
 Esto no acredita las integraciones y verificaciones operativas aún pendientes del piloto.
 
+## Segunda revisión (3-nov-2026)
+
+Revisión independiente con la skill `scz-revision-seguridad` sobre el commit `5d750d6`.
+
+| ID | Severidad | Escenario | Estado y evidencia |
+| :--- | :--- | :--- | :--- |
+| D-05 | Media | Supabase Auth limita por IP ([límites oficiales](https://supabase.com/docs/guides/auth/rate-limits)). En SSR, todas las llamadas usan la IP del servidor del panel: 150 logins/renovaciones cada 5 min y 15 verificaciones MFA/min compartidas. Un atacante agota el cupo y bloquea el acceso de todos los negocios; el límite no distingue al atacante | **Abierto: decisión de la dueña.** `Sb-Forwarded-For` exige clave secreta en el panel (contradice ADR-0022); la alternativa es limitar en el borde del despliegue (#11). Registrado en ADR-0022. Bloquea el despliegue del panel, no la fusión de #38 |
+| D-06 | Baja | La política restrictiva y su guarda estructural solo cubrían `relkind 'r'`. Una tabla particionada futura (`'p'`) aplica solo las políticas del padre y habría quedado sin el requisito de sesión/MFA sin que la prueba lo detectara. Lo mismo ocurría con la guarda de finitud de `numeric` (prueba 21) | Corregido: migración 26 y pruebas 21 y 25 incluyen `'p'`. Cada prueba crea una tabla particionada sintética dentro de su transacción y comprueba que la guarda la detecta |
+| D-07 | Baja | La preferencia de negocio `scz-org` no usaba `__Host-` en HTTPS: un subdominio hermano podía fijarla (*cookie tossing*). Impacto acotado porque se valida siempre contra las membresías | Corregido: `__Host-scz-org` en HTTPS mediante `organizationCookieName`. Pruebas unitarias fallan con el código anterior y pasan después; el logout ignora la variante sin prefijo |
+| D-08 | Baja (residual) | Quien conozca la contraseña de un OWNER que nunca configuró MFA puede registrar primero su propio TOTP (confianza en el primer uso) | Aceptado para #38. Se mitiga con altas por invitación y recuperación verificada en #44; no se crea un bypass |
+
+Verificación local de la segunda revisión: 26 migraciones reaplicadas desde cero
+(`db reset`), **644 pgTAP** aprobadas, `db lint` sin errores y `check_repo.py` en orden;
+frontend con **57 unitarias**, lint, formato, tipos y build de producción en orden. Las E2E
+no corrieron en local porque Windows reservó el rango de puertos 55368–55467 (WinNAT); se
+acreditan con la CI del PR.
+
 ## Revisión de los 15 controles del proyecto
 
 | # | Control | Evidencia / resultado |
