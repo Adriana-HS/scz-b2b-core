@@ -22,6 +22,8 @@ export interface EnrollmentState extends FormState {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNAVAILABLE =
   "No se pudo completar la solicitud. Intenta nuevamente en unos momentos.";
+const TOO_MANY =
+  "Demasiados intentos. Espera unos minutos antes de volver a intentar.";
 const FACTOR_NAME = "SCZ B2B · Panel";
 const field = (form: FormData, name: string) => {
   const v = form.get(name);
@@ -49,11 +51,12 @@ export async function signIn(
   try {
     const { error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
-      event("auth.login", "denied");
+      // 429: cupo de Auth agotado. Se registra aparte para alertar (ADR-0023).
+      event("auth.login", error.status === 429 ? "rate_limited" : "denied");
       return {
         error:
           error.status === 429
-            ? "Demasiados intentos. Espera unos minutos antes de volver a intentar."
+            ? TOO_MANY
             : "No pudimos ingresar con esos datos. Revisa el correo y la contraseña.",
       };
     }
@@ -137,6 +140,10 @@ export async function verifyFactor(
     code,
   });
   if (error) {
+    if (error.status === 429) {
+      event("auth.mfa", "rate_limited");
+      return { error: TOO_MANY };
+    }
     event("auth.mfa", "denied");
     return { error: "El código no es válido o ya venció. Ingresa uno nuevo." };
   }

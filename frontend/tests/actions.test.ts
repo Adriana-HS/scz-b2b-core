@@ -131,8 +131,9 @@ describe("acciones de acceso", () => {
       expect(result.error).toContain(
         status === 429 ? "Demasiados intentos" : "No pudimos ingresar",
       );
+      // 429 = cupo de Auth agotado (ADR-0023): se distingue para poder alertar.
       expect(console.info).toHaveBeenCalledWith(
-        '{"event":"auth.login","outcome":"denied"}',
+        `{"event":"auth.login","outcome":"${status === 429 ? "rate_limited" : "denied"}"}`,
       );
     },
   );
@@ -242,6 +243,15 @@ describe("acciones MFA", () => {
     );
     await expect(enrollFactor(state, form())).rejects.toThrow(
       "redirect:/no-access",
+    );
+  });
+  it("MFA con cupo agotado no culpa al código y queda medido (ADR-0023)", async () => {
+    mocks.verify.mockResolvedValueOnce({ error: { status: 429 } });
+    expect((await verifyFactor(state, otp())).error).toContain(
+      "Demasiados intentos",
+    );
+    expect(console.info).toHaveBeenCalledWith(
+      '{"event":"auth.mfa","outcome":"rate_limited"}',
     );
   });
   it("verificar exige confirmación del proveedor y un nuevo contexto aal2", async () => {
