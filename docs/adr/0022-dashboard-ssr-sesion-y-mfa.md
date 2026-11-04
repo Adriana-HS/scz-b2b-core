@@ -74,13 +74,11 @@ Exponer antes de MFA únicamente un contexto mínimo de las propias membresías 
 * (−) Futuras tablas de negocio deben incorporar también la política restrictiva; la
   prueba de estructura lo exige, también para tablas particionadas (`relkind 'p'`).
   Futuras RPC DEFINER humanas deben aplicar el requisito.
-* (−) **Abierto, antes del piloto:** Supabase Auth limita los intentos por IP y, en esta
-  frontera SSR, todas las llamadas salen de la IP del servidor del panel. El cupo compartido
-  es de 150 logins/renovaciones cada 5 min y 15 verificaciones MFA por minuto: un atacante
-  puede agotarlo para todos los negocios, y el límite no distingue al atacante. Reenviar la
-  IP real (`Sb-Forwarded-For`) exige una clave secreta en el servidor del panel, lo que
-  contradice esta decisión. La alternativa es limitar en el borde del despliegue (#11).
-  Requiere decisión de la dueña y un ADR nuevo; no se despliega el panel sin resolverlo.
+* (−) Supabase Auth limita los intentos por IP y, en esta frontera SSR, todas las llamadas
+  salen de la IP del servidor del panel: un atacante podría agotar el cupo compartido para
+  todos los negocios. **Decidido en [ADR-0023](0023-limite-de-intentos-auth-en-el-borde.md):**
+  límite por IP en el borde del despliegue, sin claves secretas en el panel. Es requisito
+  para publicar el panel (#11).
 * (−) No se habilita Realtime Auth en navegador en esta entrega. Si una pantalla futura
   lo necesita, se revisará esta frontera con un ADR y su modelo de amenazas.
 

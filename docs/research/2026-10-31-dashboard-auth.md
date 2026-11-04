@@ -16,5 +16,11 @@ dentro del rango admitido por el parser ESLint; la última versión disponible n
 si rompe esa compatibilidad. `package-lock.json` conserva integridad y `.npmrc` deshabilita
 scripts de instalación de dependencias. La CI ejecuta `npm audit` incluyendo desarrollo.
 
+## Verificado el 3-nov-2026
+
+| Fuente primaria | Consecuencia aplicada |
+| :--- | :--- |
+| [Límites de Supabase Auth](https://supabase.com/docs/guides/auth/rate-limits) | Límites por IP: contraseña y renovación 150 cada 5 min (configurable, cupo compartido); MFA 15 por minuto (no configurable). `Sb-Forwarded-For` solo funciona con clave secreta (`sb_secret`); no con la publicable ni con `anon`/`service_role`. En SSR, todos los usuarios comparten la IP del servidor del panel. Decisión: [ADR-0023](../adr/0023-limite-de-intentos-auth-en-el-borde.md). |
+
 No se infiere de estas fuentes capacidad concurrente, configuración del proyecto cloud,
 cumplimiento operativo de recuperación MFA ni permiso para publicar en producción.
