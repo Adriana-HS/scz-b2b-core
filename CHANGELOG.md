@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Verificación local de BD (#123)
+- **Corregido un falso verde de `scripts/test-db.ps1`:** con npm 11 en PowerShell 5.1, `npx` se resolvía como `npx.ps1` y perdía los argumentos. La CLI mostraba su ayuda con código 0 y el script anunciaba "Todo en verde" sin haber aplicado migraciones ni corrido pgTAP. Ahora usa ejecutables, exige la versión exacta de la CI, reaplica las migraciones desde cero (`db reset`) y exige `Result: PASS`. Verificado sobre `main` tras #116: 26 migraciones reaplicadas y 642 pgTAP en verde, también con un Postgres local ya encendido; con la invocación anterior, el script falla cerrado. La CI no se vio afectada.
+
 ### Dashboard y MFA (#38)
 - Base Next.js App Router/Tailwind con login, alta/challenge TOTP, logout de sesión actual y rol por negocio. Sesión solo en servidor con cookies HttpOnly/Secure, CSP nonce, Origin exacto en POST y páginas dinámicas sin caché compartida.
 - Migración 26: sesión vigente y MFA para OWNER/ADMIN o cuentas con factor verificado también en RLS y Storage. Bootstrap mínimo de membresías propias antes de MFA; la RPC de rechazo respeta el requisito de acceso. Se conservan permisos por rol/tenant, UoW, FSM y cálculos monetarios de BD. [ADR-0022](docs/adr/0022-dashboard-ssr-sesion-y-mfa.md).

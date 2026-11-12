@@ -9,6 +9,8 @@ supabase test db
 
 En Windows, `.\scripts\test-db.ps1` corre lo mismo que la CI: migraciones, pgTAP, lint y `check_repo.py`. Requiere Docker Desktop. Si la Supabase CLI no está instalada, usa `npx supabase@<versión de la CI>` (requiere Node.js). También evita un fallo de la CLI 2.120.0 en Windows con la carpeta temporal (`makeTempDirectoryScoped NotFound`) usando `%LOCALAPPDATA%\scz-b2b-core-tmp`.
 
+El script falla cerrado. Exige que `supabase --version` devuelva exactamente la versión de la CI, reaplica todas las migraciones con `db reset` (aunque haya un Postgres local ya encendido) y solo informa "Todo en verde" si pgTAP imprime `Result: PASS`. Invoca ejecutables (`npx.cmd` o la CLI instalada), no el shim `npx.ps1`: con npm 11 y PowerShell 5.1 ese shim perdía los argumentos, la CLI mostraba su ayuda con código 0 y el script daba un falso verde sin haber corrido nada.
+
 ### Qué corre la CI (`.github/workflows/ci.yml`, `frontend.yml` y `resiliencia.yml`)
 
 | Job | Qué verifica | Exigido antes de fusionar |
