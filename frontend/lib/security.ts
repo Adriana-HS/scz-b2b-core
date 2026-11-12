@@ -14,6 +14,12 @@ export function sessionCookieOptions(origin: string) {
   };
 }
 
+// Preferencia de negocio activo. En HTTPS usa `__Host-` como la sesión: un subdominio
+// hermano no puede fijarla ni sobrescribirla. Igual se valida contra las membresías.
+export function organizationCookieName(origin: string): string {
+  return origin.startsWith("https://") ? "__Host-scz-org" : "scz-org";
+}
+
 export function cookieWriteOptions(origin: string, value: string) {
   const { name: _name, ...options } = sessionCookieOptions(origin);
   return { ...options, maxAge: value === "" ? 0 : options.maxAge };

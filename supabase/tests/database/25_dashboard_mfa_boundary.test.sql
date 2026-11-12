@@ -38,14 +38,24 @@ SELECT tests.reset();
 SELECT tests.as_backend('b0000000-0000-4000-8000-000000000000');
 SELECT is((SELECT count(*)::int FROM public.catalog_items),1,'backend no queda sujeto a la sesión/MFA humana');
 SELECT tests.reset();
-SELECT is((SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE c.relkind='r' AND ((n.nspname IN ('public','private') AND EXISTS (
+-- Guarda estructural para tablas normales ('r') y particionadas ('p'): una consulta
+-- al padre particionado aplica SOLO las políticas del padre.
+CREATE FUNCTION pg_temp.tables_without_dashboard_guard() RETURNS int LANGUAGE sql STABLE AS $$
+    SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind IN ('r','p') AND ((n.nspname IN ('public','private') AND EXISTS (
        SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='organization_id' AND a.attnum>0 AND NOT a.attisdropped))
        OR (n.nspname='public' AND c.relname IN ('organizations','profiles'))
        OR (n.nspname='storage' AND c.relname='objects'))
     AND NOT EXISTS(SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='dashboard_session'
-       AND NOT p.polpermissive AND p.polroles=ARRAY['authenticated'::regrole::oid])),0,
+       AND NOT p.polpermissive AND p.polroles=ARRAY['authenticated'::regrole::oid])
+$$;
+SELECT is(pg_temp.tables_without_dashboard_guard(),0,
     'toda tabla de negocio tiene el requisito restrictivo de sesión/MFA humana');
+CREATE TABLE public.zz_guard_probe(organization_id uuid NOT NULL, id uuid NOT NULL)
+    PARTITION BY LIST (organization_id);
+SELECT is(pg_temp.tables_without_dashboard_guard(),1,
+    'la guarda estructural también detecta una tabla de negocio particionada sin el requisito');
+DROP TABLE public.zz_guard_probe;
 SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.prosecdef AND has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND p.proname NOT IN ('approve_payment_evidence','reject_payment_evidence')),0,

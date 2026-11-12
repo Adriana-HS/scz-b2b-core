@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import { accessState } from "@/lib/auth-policy";
 import { totpQr } from "@/lib/mfa-enrollment";
 import { readConfig } from "@/lib/config";
-import { cookieWriteOptions, sessionCookieOptions } from "@/lib/security";
+import {
+  cookieWriteOptions,
+  organizationCookieName,
+  sessionCookieOptions,
+} from "@/lib/security";
 import { dashboardSession, readSession, signed } from "@/lib/session";
 import { createClient } from "@/lib/supabase-server";
 
@@ -18,6 +22,8 @@ export interface EnrollmentState extends FormState {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNAVAILABLE =
   "No se pudo completar la solicitud. Intenta nuevamente en unos momentos.";
+const TOO_MANY =
+  "Demasiados intentos. Espera unos minutos antes de volver a intentar.";
 const FACTOR_NAME = "SCZ B2B · Panel";
 const field = (form: FormData, name: string) => {
   const v = form.get(name);
@@ -45,11 +51,12 @@ export async function signIn(
   try {
     const { error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
-      event("auth.login", "denied");
+      // 429: cupo de Auth agotado. Se registra aparte para alertar (ADR-0023).
+      event("auth.login", error.status === 429 ? "rate_limited" : "denied");
       return {
         error:
           error.status === 429
-            ? "Demasiados intentos. Espera unos minutos antes de volver a intentar."
+            ? TOO_MANY
             : "No pudimos ingresar con esos datos. Revisa el correo y la contraseña.",
       };
     }
@@ -133,6 +140,10 @@ export async function verifyFactor(
     code,
   });
   if (error) {
+    if (error.status === 429) {
+      event("auth.mfa", "rate_limited");
+      return { error: TOO_MANY };
+    }
     event("auth.mfa", "denied");
     return { error: "El código no es válido o ya venció. Ingresa uno nuevo." };
   }
@@ -154,6 +165,7 @@ export async function signOut(
     return { error: UNAVAILABLE };
   const config = readConfig(process.env);
   const base = sessionCookieOptions(config.origin).name;
+  const organization = organizationCookieName(config.origin);
   const jar = await cookies();
   for (const cookie of jar.getAll()) {
     if (
@@ -161,7 +173,7 @@ export async function signOut(
       cookie.name.startsWith(`${base}.`) ||
       cookie.name === `${base}-code-verifier` ||
       cookie.name === `${base}-user` ||
-      cookie.name === "scz-org"
+      cookie.name === organization
     ) {
       jar.set(cookie.name, "", cookieWriteOptions(config.origin, ""));
     }
@@ -176,7 +188,11 @@ export async function selectOrganization(form: FormData): Promise<void> {
   const id = field(form, "organizationId");
   if (user.context.memberships.some((m) => m.organization_id === id)) {
     const config = readConfig(process.env);
-    (await cookies()).set("scz-org", id, cookieWriteOptions(config.origin, id));
+    (await cookies()).set(
+      organizationCookieName(config.origin),
+      id,
+      cookieWriteOptions(config.origin, id),
+    );
   }
   redirect("/");
 }

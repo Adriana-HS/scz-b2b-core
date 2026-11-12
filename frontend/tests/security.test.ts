@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cookieWriteOptions,
+  organizationCookieName,
   securityHeaders,
   sameOrigin,
   sessionCookieOptions,
@@ -80,6 +81,18 @@ describe("configuración y frontera HTTP", () => {
       secure: false,
     });
     expect(sessionCookieOptions(valid.APP_ORIGIN)).not.toHaveProperty("domain");
+  });
+  it("la preferencia de negocio usa __Host- en HTTPS (sin cookie tossing)", () => {
+    expect(organizationCookieName(valid.APP_ORIGIN)).toBe("__Host-scz-org");
+    expect(organizationCookieName("http://127.0.0.1:3100")).toBe("scz-org");
+    // Requisitos del prefijo: Secure, Path=/ y sin Domain.
+    expect(cookieWriteOptions(valid.APP_ORIGIN, "org")).toMatchObject({
+      secure: true,
+      path: "/",
+    });
+    expect(cookieWriteOptions(valid.APP_ORIGIN, "org")).not.toHaveProperty(
+      "domain",
+    );
   });
   it("logout expira las cookies; los fragmentos conservan su nombre", () => {
     expect(cookieWriteOptions(valid.APP_ORIGIN, "")).toMatchObject({

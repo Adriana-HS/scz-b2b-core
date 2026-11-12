@@ -131,8 +131,9 @@ describe("acciones de acceso", () => {
       expect(result.error).toContain(
         status === 429 ? "Demasiados intentos" : "No pudimos ingresar",
       );
+      // 429 = cupo de Auth agotado (ADR-0023): se distingue para poder alertar.
       expect(console.info).toHaveBeenCalledWith(
-        '{"event":"auth.login","outcome":"denied"}',
+        `{"event":"auth.login","outcome":"${status === 429 ? "rate_limited" : "denied"}"}`,
       );
     },
   );
@@ -172,6 +173,8 @@ describe("acciones de acceso", () => {
         "__Host-scz-session.0",
         "__Host-scz-session-code-verifier",
         "__Host-scz-session-user",
+        "__Host-scz-org",
+        // Sin prefijo en HTTPS no es del panel: nunca se lee ni se toca.
         "scz-org",
         "other",
       ].map((name) => ({ name, value: "synthetic" })),
@@ -179,6 +182,16 @@ describe("acciones de acceso", () => {
     await expect(signOut(state, form())).rejects.toThrow("redirect:/login");
     expect(mocks.logout).toHaveBeenLastCalledWith({ scope: "local" });
     expect(mocks.set).toHaveBeenCalledTimes(5);
+    expect(mocks.set).toHaveBeenCalledWith(
+      "__Host-scz-org",
+      "",
+      expect.objectContaining({ secure: true, maxAge: 0 }),
+    );
+    expect(mocks.set).not.toHaveBeenCalledWith(
+      "scz-org",
+      expect.anything(),
+      expect.anything(),
+    );
     expect(mocks.set).toHaveBeenCalledWith(
       "__Host-scz-session.0",
       "",
@@ -196,7 +209,7 @@ describe("acciones de acceso", () => {
       selectOrganization(form({ organizationId: org })),
     ).rejects.toThrow("redirect:/");
     expect(mocks.set).toHaveBeenCalledWith(
-      "scz-org",
+      "__Host-scz-org",
       org,
       expect.objectContaining({ httpOnly: true, secure: true }),
     );
@@ -230,6 +243,15 @@ describe("acciones MFA", () => {
     );
     await expect(enrollFactor(state, form())).rejects.toThrow(
       "redirect:/no-access",
+    );
+  });
+  it("MFA con cupo agotado no culpa al código y queda medido (ADR-0023)", async () => {
+    mocks.verify.mockResolvedValueOnce({ error: { status: 429 } });
+    expect((await verifyFactor(state, otp())).error).toContain(
+      "Demasiados intentos",
+    );
+    expect(console.info).toHaveBeenCalledWith(
+      '{"event":"auth.mfa","outcome":"rate_limited"}',
     );
   });
   it("verificar exige confirmación del proveedor y un nuevo contexto aal2", async () => {
